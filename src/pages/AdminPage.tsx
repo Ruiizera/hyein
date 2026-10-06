@@ -1,7 +1,17 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAlbum } from '../context/album-context.ts'
-import { becomeAdmin, createCard, deleteCard, messageFromError, replaceCardImage } from '../lib/api.ts'
+import {
+  becomeAdmin,
+  createCard,
+  deleteCard,
+  fetchAdminRequests,
+  messageFromError,
+  replaceCardImage,
+  requestAdmin,
+  reviewAdminRequest,
+  type AdminRequest,
+} from '../lib/api.ts'
 
 function slug(value: string): string {
   return value
@@ -23,6 +33,31 @@ export function AdminPage() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [tab, setTab] = useState<'cards' | 'requests'>(admin.isAdmin ? 'cards' : 'requests')
+  const [requests, setRequests] = useState<AdminRequest[]>([])
+  const [requestsError, setRequestsError] = useState<string | null>(null)
+  const [loadingRequests, setLoadingRequests] = useState(false)
+
+  useEffect(() => {
+    if (tab !== 'requests' || !admin.isAdmin || !admin.requestsReady) return
+    let cancelled = false
+    void fetchAdminRequests()
+      .then((next) => {
+        if (!cancelled) {
+          setRequests(next)
+          setRequestsError(null)
+        }
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setRequestsError(messageFromError(caught))
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRequests(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [tab, admin.isAdmin, admin.requestsReady, admin.pendingCount])
 
   async function onBecomeAdmin() {
     setPending(true)
@@ -30,7 +65,39 @@ export function AdminPage() {
     try {
       await becomeAdmin()
       await refresh()
+      setTab('cards')
       setNotice('You are the catalog admin.')
+    } catch (caught) {
+      setError(messageFromError(caught))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function onRequestAdmin() {
+    setPending(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await requestAdmin()
+      await refresh()
+      setNotice('Request sent. The admin can approve it from Requests.')
+    } catch (caught) {
+      setError(messageFromError(caught))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function onReview(requestId: string, approve: boolean) {
+    setPending(true)
+    setLoadingRequests(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await reviewAdminRequest(requestId, approve)
+      await refresh()
+      setNotice(approve ? 'They can add cards now.' : 'Request declined.')
     } catch (caught) {
       setError(messageFromError(caught))
     } finally {
@@ -102,8 +169,14 @@ export function AdminPage() {
       <p className="eyebrow">Catalog</p>
       <div className="page-head">
         <div>
-          <h1>Add cards</h1>
-          <p className="lede">Upload a picture, pick the group and the star level, and the card joins the album.</p>
+          <h1>{tab === 'cards' ? 'Add cards' : 'Requests'}</h1>
+          <p className="lede">
+            {tab === 'cards'
+              ? 'Upload a picture, pick the group and the star level, and the card joins the album.'
+              : admin.hasAdmin
+                ? 'Players ask here. A current admin has to approve before anyone else can add cards.'
+                : 'Nobody is admin yet. The first person can take that role. After that, other players have to ask.'}
+          </p>
         </div>
         <Link className="button secondary" to="/">
           Back home
@@ -116,17 +189,95 @@ export function AdminPage() {
         <p className="banner">Run supabase/migrations/002_admin_images.sql in the Supabase SQL editor, then refresh.</p>
       ) : null}
 
-      {admin.ready && !admin.hasAdmin ? (
+      {admin.ready ? (
+        <div className="tabs" role="tablist" aria-label="Catalog">
+          <button type="button" role="tab" aria-selected={tab === 'cards'} onClick={() => setTab('cards')}>
+            Cards
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'requests'}
+            onClick={() => {
+              if (admin.isAdmin) setLoadingRequests(true)
+              setTab('requests')
+            }}
+          >
+            Requests
+            {admin.isAdmin && admin.pendingCount > 0 ? <span className="tab-count">{admin.pendingCount}</span> : null}
+          </button>
+        </div>
+      ) : null}
+
+      {tab === 'requests' && admin.ready && admin.hasAdmin && !admin.requestsReady ? (
+        <p className="banner">Run supabase/migrations/003_admin_requests.sql in the Supabase SQL editor, then refresh.</p>
+      ) : null}
+
+      {tab === 'requests' && admin.ready && !admin.hasAdmin ? (
         <button className="button" type="button" disabled={pending} onClick={() => void onBecomeAdmin()}>
           Make me the admin
         </button>
       ) : null}
 
-      {admin.ready && admin.hasAdmin && !admin.isAdmin ? (
-        <p className="lede">Only the album admin can add cards.</p>
+      {tab === 'requests' && admin.requestsReady && admin.hasAdmin && !admin.isAdmin && admin.requestStatus === 'pending' ? (
+        <p className="lede">Your request is waiting. The admin will see it on this tab.</p>
       ) : null}
 
-      {admin.isAdmin ? (
+      {tab === 'requests' && admin.requestsReady && admin.hasAdmin && !admin.isAdmin && admin.requestStatus === 'denied' ? (
+        <>
+          <p className="lede">The admin declined this request. You can ask again.</p>
+          <button className="button" type="button" disabled={pending} onClick={() => void onRequestAdmin()}>
+            Request again
+          </button>
+        </>
+      ) : null}
+
+      {tab === 'requests' && admin.requestsReady && admin.hasAdmin && !admin.isAdmin && admin.requestStatus === null ? (
+        <button className="button" type="button" disabled={pending} onClick={() => void onRequestAdmin()}>
+          Request admin access
+        </button>
+      ) : null}
+
+      {tab === 'requests' && admin.isAdmin && admin.requestsReady ? (
+        <>
+          {requestsError ? <p className="banner">{requestsError}</p> : null}
+          {loadingRequests ? <p className="lede">Loading requests…</p> : null}
+          {!loadingRequests && !requestsError && requests.length === 0 ? <p className="lede">No requests waiting.</p> : null}
+          <ul className="catalog-list">
+            {requests.map((request) => (
+              <li key={request.id}>
+                <div>
+                  <strong>{request.displayName}</strong>
+                  <p>{request.createdAt ? new Date(request.createdAt).toLocaleString() : 'Waiting'}</p>
+                </div>
+                <div className="row-actions">
+                  <button className="button" type="button" disabled={pending} onClick={() => void onReview(request.id, true)}>
+                    Approve
+                  </button>
+                  <button
+                    className="button secondary"
+                    type="button"
+                    disabled={pending}
+                    onClick={() => void onReview(request.id, false)}
+                  >
+                    Decline
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
+      {tab === 'cards' && admin.ready && !admin.isAdmin ? (
+        <p className="lede">
+          {admin.hasAdmin
+            ? 'Only an admin can add cards. Ask from the Requests tab.'
+            : 'Nobody is admin yet. Claim that role from the Requests tab.'}
+        </p>
+      ) : null}
+
+      {tab === 'cards' && admin.isAdmin ? (
         <>
           <form className="join-form catalog-form" onSubmit={(event) => void onCreate(event)}>
             <label htmlFor="card-group">Group</label>
