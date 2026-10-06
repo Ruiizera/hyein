@@ -335,6 +335,45 @@ input {
 
 .catalog-form { margin: 1rem 0 1.5rem; }
 
+.tabs {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0 0 1.2rem;
+}
+
+.tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.55rem 0.95rem;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.tabs button[aria-selected='true'] {
+  background: var(--gold);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.tab-count {
+  min-width: 1.3rem;
+  border-radius: 999px;
+  padding: 0.05rem 0.4rem;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.75rem;
+}
+
+.row-actions {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
 select {
   border: 0;
   border-radius: 14px;

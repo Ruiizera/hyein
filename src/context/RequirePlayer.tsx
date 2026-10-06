@@ -15,7 +15,14 @@ export function RequirePlayer() {
   const [player, setPlayer] = useState<Player | null>(null)
   const [cards, setCards] = useState<Card[]>([])
   const [owned, setOwned] = useState<Map<string, number>>(new Map())
-  const [admin, setAdmin] = useState<AdminStatus>({ isAdmin: false, hasAdmin: false, ready: false })
+  const [admin, setAdmin] = useState<AdminStatus>({
+    isAdmin: false,
+    hasAdmin: false,
+    ready: false,
+    requestsReady: false,
+    requestStatus: null,
+    pendingCount: 0,
+  })
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
 
