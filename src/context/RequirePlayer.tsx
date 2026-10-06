@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Navigate, Outlet, useNavigate } from 'react-router-dom'
-import { fetchAlbum, messageFromError, signOut } from '../lib/api.ts'
+import { fetchAlbum, messageFromError, signOut, type AdminStatus } from '../lib/api.ts'
 import { buildGroups } from '../lib/game.ts'
 import type { Card, OwnedCard, Player } from '../types.ts'
 import { AlbumContext } from './album-context.ts'
@@ -15,13 +15,15 @@ export function RequirePlayer() {
   const [player, setPlayer] = useState<Player | null>(null)
   const [cards, setCards] = useState<Card[]>([])
   const [owned, setOwned] = useState<Map<string, number>>(new Map())
+  const [admin, setAdmin] = useState<AdminStatus>({ isAdmin: false, hasAdmin: false, ready: false })
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
 
-  const applyAlbum = useCallback((next: { player: Player; cards: Card[]; owned: OwnedCard[] }) => {
+  const applyAlbum = useCallback((next: { player: Player; cards: Card[]; owned: OwnedCard[]; admin: AdminStatus }) => {
     setPlayer(next.player)
     setCards(next.cards)
     setOwned(toOwnedMap(next.owned))
+    setAdmin(next.admin)
   }, [])
 
   const load = useCallback(async () => {
@@ -101,7 +103,7 @@ export function RequirePlayer() {
   if (!player) return <Navigate to="/join" replace />
 
   return (
-    <AlbumContext.Provider value={{ player, cards, owned, groups, refresh, switchPlayer }}>
+    <AlbumContext.Provider value={{ player, cards, owned, groups, admin, refresh, switchPlayer }}>
       <Shell>
         <Outlet />
       </Shell>

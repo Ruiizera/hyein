@@ -31,9 +31,14 @@ export function Shell({ children }: { children: ReactNode }) {
           <span>{player.stardust} dust</span>
           <span>{packsLeft(player)} packs left</span>
         </p>
-        <button className="button secondary" type="button" onClick={() => void onSwitch()} disabled={pending}>
-          Switch player
-        </button>
+        <div className="top-actions">
+          <Link className="button secondary" to="/admin">
+            Catalog
+          </Link>
+          <button className="button secondary" type="button" onClick={() => void onSwitch()} disabled={pending}>
+            Switch player
+          </button>
+        </div>
       </header>
       {error ? <p className="banner">{error}</p> : null}
       <main>{children}</main>

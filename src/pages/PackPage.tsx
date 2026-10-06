@@ -7,7 +7,7 @@ import { PACKS_PER_DAY, packsLeft } from '../lib/game.ts'
 import type { PackResult } from '../types.ts'
 
 export function PackPage() {
-  const { player, refresh } = useAlbum()
+  const { player, cards, refresh } = useAlbum()
   const [result, setResult] = useState<PackResult | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -52,6 +52,7 @@ export function PackPage() {
                 groupName={pull.group_name}
                 rarity={pull.rarity}
                 accent={pull.accent}
+                imageUrl={cards.find((card) => card.id === pull.card_id)?.image_url}
                 badge={pull.duplicate ? `Duplicate +${pull.stardust_gained}` : 'New'}
                 tone={pull.duplicate ? 'dupe' : 'fresh'}
               />

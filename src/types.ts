@@ -5,6 +5,7 @@ export type Card = {
   name: string
   rarity: number
   accent: string
+  image_url: string | null
 }
 
 export type Player = {

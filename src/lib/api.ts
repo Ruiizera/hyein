@@ -1,4 +1,10 @@
 import type { Card, OwnedCard, PackResult, Player, Pull } from '../types.ts'
+
+export type AdminStatus = {
+  isAdmin: boolean
+  hasAdmin: boolean
+  ready: boolean
+}
 import { getSupabase } from './supabase.ts'
 
 type PlayerRow = {
@@ -45,52 +51,201 @@ export async function findPlayer(): Promise<Player | null> {
   return data ? asPlayer(data as PlayerRow) : null
 }
 
-export async function startAlbum(displayName: string): Promise<void> {
-  const supabase = getSupabase()
-  const name = displayName.trim()
-  if (name.length < 1 || name.length > 24) {
-    throw new Error('Use a name between 1 and 24 characters')
+function requireEmail(email: string): string {
+  const value = email.trim().toLowerCase()
+  if (!value.includes('@') || value.startsWith('@') || value.endsWith('@') || value.length > 254) {
+    throw new Error('Enter a valid email')
   }
+  return value
+}
 
+function requirePassword(password: string): string {
+  if (password.length < 6) throw new Error('Use a password of at least 6 characters')
+  return password
+}
+
+function requireName(displayName: string): string {
+  const name = displayName.trim()
+  if (name.length < 1 || name.length > 24) throw new Error('Use a name between 1 and 24 characters')
+  return name
+}
+
+async function insertPlayer(userId: string, displayName: string): Promise<void> {
+  const { error } = await getSupabase().from('players').insert({
+    id: userId,
+    display_name: requireName(displayName),
+  })
+  if (!error) return
+  if (error.code === '23505') {
+    if (/display_name/i.test(error.message)) throw new Error('That name is already used. Pick another.')
+    throw new Error('This account already has an album. Sign in instead.')
+  }
+  throw new Error(withCatalogHint(error.message))
+}
+
+export async function signUpAlbum(email: string, password: string, displayName: string): Promise<void> {
+  const supabase = getSupabase()
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
   if (sessionError) throw new Error(sessionError.message)
 
   let userId = sessionData.session?.user.id
   if (!userId) {
-    const signedIn = await supabase.auth.signInAnonymously()
-    if (signedIn.error) throw new Error(signedIn.error.message)
-    userId = signedIn.data.user?.id
+    const signedUp = await supabase.auth.signUp({
+      email: requireEmail(email),
+      password: requirePassword(password),
+    })
+    if (signedUp.error) {
+      if (/already registered/i.test(signedUp.error.message)) {
+        throw new Error('That email already has an album. Sign in instead.')
+      }
+      throw new Error(signedUp.error.message)
+    }
+    userId = signedUp.data.session?.user.id
+    if (!userId) {
+      throw new Error(
+        'Confirm email is still on. In Supabase, open Authentication → Sign In / Providers → Email and turn off Confirm email. If this email was already created, delete that user under Authentication → Users, then try again.',
+      )
+    }
   }
-  if (!userId) throw new Error('Sign-in did not return a player')
 
-  const { error } = await supabase.from('players').insert({
-    id: userId,
-    display_name: name,
-  })
-  if (!error) return
-  if (error.code === '23505') {
-    throw new Error('That name is already used. Pick another.')
-  }
-  throw new Error(withCatalogHint(error.message))
+  await insertPlayer(userId, displayName)
 }
 
-export async function fetchAlbum(): Promise<{ player: Player; cards: Card[]; owned: OwnedCard[] }> {
+export async function signInAlbum(email: string, password: string): Promise<void> {
+  const supabase = getSupabase()
+  const signedIn = await supabase.auth.signInWithPassword({
+    email: requireEmail(email),
+    password: requirePassword(password),
+  })
+  if (signedIn.error) throw new Error(signedIn.error.message)
+  const player = await findPlayer()
+  if (!player) throw new Error('This account has no album yet. Create one with a name.')
+}
+
+const CARD_COLUMNS = 'id, group_id, group_name, name, rarity, accent, image_url'
+
+function asCard(row: Partial<Card> & Pick<Card, 'id' | 'group_id' | 'group_name' | 'name' | 'rarity' | 'accent'>): Card {
+  return {
+    id: row.id,
+    group_id: row.group_id,
+    group_name: row.group_name,
+    name: row.name,
+    rarity: row.rarity,
+    accent: row.accent,
+    image_url: row.image_url ?? null,
+  }
+}
+
+export async function fetchAdminStatus(): Promise<AdminStatus> {
+  const { data, error } = await getSupabase().rpc('admin_status')
+  if (error) return { isAdmin: false, hasAdmin: false, ready: false }
+  const row = data as { is_admin?: boolean; has_admin?: boolean } | null
+  return {
+    isAdmin: row?.is_admin === true,
+    hasAdmin: row?.has_admin === true,
+    ready: true,
+  }
+}
+
+export async function becomeAdmin(): Promise<void> {
+  const { error } = await getSupabase().rpc('become_admin')
+  if (error) throw new Error(error.message)
+}
+
+function cardId(groupId: string, name: string, rarity: number): string {
+  const slug = (value: string) =>
+    value
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+  const id = `${slug(groupId)}-${slug(name)}-${rarity}`
+  if (id.length < 3) throw new Error('Use a group name and a card name')
+  return id
+}
+
+async function uploadCardImage(cardIdValue: string, file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Choose an image file')
+  if (file.size > 5 * 1024 * 1024) throw new Error('Use an image under 5 MB')
+  const extension = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+  const path = `${cardIdValue}.${extension}`
+  const supabase = getSupabase()
+  const uploaded = await supabase.storage.from('card-images').upload(path, file, {
+    upsert: true,
+    contentType: file.type,
+  })
+  if (uploaded.error) throw new Error(uploaded.error.message)
+  const { data } = supabase.storage.from('card-images').getPublicUrl(path)
+  return `${data.publicUrl}?v=${Date.now()}`
+}
+
+export async function createCard(input: {
+  groupId: string
+  groupName: string
+  name: string
+  rarity: number
+  accent: string
+  file: File | null
+}): Promise<void> {
+  const id = cardId(input.groupId, input.name, input.rarity)
+  const imageUrl = input.file ? await uploadCardImage(id, input.file) : null
+  const { error } = await getSupabase().from('cards').insert({
+    id,
+    group_id: input.groupId.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+    group_name: input.groupName.trim(),
+    name: input.name.trim(),
+    rarity: input.rarity,
+    accent: input.accent,
+    image_url: imageUrl,
+  })
+  if (error) {
+    if (error.code === '23505') throw new Error('That card already exists, or this group already has a legendary.')
+    throw new Error(error.message)
+  }
+}
+
+export async function replaceCardImage(cardIdValue: string, file: File): Promise<void> {
+  const imageUrl = await uploadCardImage(cardIdValue, file)
+  const { error } = await getSupabase().from('cards').update({ image_url: imageUrl }).eq('id', cardIdValue)
+  if (error) throw new Error(error.message)
+}
+
+export async function deleteCard(cardIdValue: string): Promise<void> {
+  const { error } = await getSupabase().from('cards').delete().eq('id', cardIdValue)
+  if (error) {
+    if (error.code === '23503') throw new Error('Someone already owns this card, so it cannot be removed.')
+    throw new Error(error.message)
+  }
+}
+
+export async function fetchAlbum(): Promise<{ player: Player; cards: Card[]; owned: OwnedCard[]; admin: AdminStatus }> {
   const player = await findPlayer()
   if (!player) throw new Error('Sign in to open your album')
 
   const supabase = getSupabase()
-  const [cardsResult, ownedResult] = await Promise.all([
-    supabase.from('cards').select('id, group_id, group_name, name, rarity, accent').order('rarity').order('name'),
+  const [cardsResult, ownedResult, admin] = await Promise.all([
+    supabase.from('cards').select(CARD_COLUMNS).order('rarity').order('name'),
     supabase.from('owned_cards').select('card_id, count'),
+    fetchAdminStatus(),
   ])
 
-  if (cardsResult.error) throw new Error(withCatalogHint(cardsResult.error.message))
+  let cards: Card[]
+  if (cardsResult.error && /image_url/i.test(cardsResult.error.message)) {
+    const fallback = await supabase.from('cards').select('id, group_id, group_name, name, rarity, accent').order('rarity').order('name')
+    if (fallback.error) throw new Error(withCatalogHint(fallback.error.message))
+    cards = ((fallback.data ?? []) as Card[]).map((row) => asCard(row))
+  } else {
+    if (cardsResult.error) throw new Error(withCatalogHint(cardsResult.error.message))
+    cards = ((cardsResult.data ?? []) as Card[]).map((row) => asCard(row))
+  }
+
   if (ownedResult.error) throw new Error(withCatalogHint(ownedResult.error.message))
 
   return {
     player,
-    cards: (cardsResult.data ?? []) as Card[],
+    cards,
     owned: (ownedResult.data ?? []) as OwnedCard[],
+    admin,
   }
 }
 

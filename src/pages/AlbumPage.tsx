@@ -107,6 +107,7 @@ export function AlbumPage() {
                       groupName={card.group_name}
                       rarity={card.rarity}
                       accent={card.accent}
+                      imageUrl={card.image_url}
                       locked={!ownedCard}
                       count={count}
                     />

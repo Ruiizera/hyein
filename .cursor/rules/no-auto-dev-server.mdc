@@ -1,0 +1,20 @@
+---
+description: Do not start the dev server unless the user asks
+alwaysApply: true
+---
+
+# Do not start the dev server
+
+Do not run the app dev server, or any other long-running local server, unless the user explicitly asks to start it in this conversation.
+
+This includes `npm run dev`, `npm start`, `vite`, `vite preview`, and equivalent commands for other package managers.
+
+```text
+# Do not run on your own
+npm run dev
+
+# Only run after the user asks, for example "start the dev server"
+npm run dev
+```
+
+`npm run build` and `npm run lint` are still fine when you need to check the project. If a server is already running, leave it alone.

@@ -1,9 +1,10 @@
 -- Star Album
 -- Run this once in the Supabase SQL editor.
--- Before running it, turn on Authentication → Sign In / Providers → Anonymous sign-ins.
+-- Friends sign in with email and password. In Authentication → Sign In / Providers → Email,
+-- turn off Confirm email so a new account can open the album immediately.
 --
--- Friends sign in anonymously. Packs, crafting, and the 5★ claim run as that
--- signed-in user (auth.uid()). The functions are security definer so a browser
+-- Packs, crafting, and the 5★ claim run as that signed-in user (auth.uid()).
+-- The functions are security definer so a browser
 -- cannot write around the rules. A trigger blocks any other insert of a 5★ card.
 
 create table public.cards (

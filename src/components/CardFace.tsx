@@ -10,9 +10,20 @@ type CardFaceProps = {
   count?: number
   badge?: string
   tone?: 'fresh' | 'dupe'
+  imageUrl?: string | null
 }
 
-export function CardFace({ name, groupName, rarity, accent, locked = false, count, badge, tone }: CardFaceProps) {
+export function CardFace({
+  name,
+  groupName,
+  rarity,
+  accent,
+  locked = false,
+  count,
+  badge,
+  tone,
+  imageUrl,
+}: CardFaceProps) {
   const stars = '★'.repeat(Math.max(0, rarity))
   return (
     <article
@@ -24,7 +35,7 @@ export function CardFace({ name, groupName, rarity, accent, locked = false, coun
         {stars}
       </p>
       <div className="photo" aria-hidden="true">
-        <span>{monogram(name)}</span>
+        {imageUrl ? <img src={imageUrl} alt="" /> : <span>{monogram(name)}</span>}
       </div>
       <div className="card-footer">
         <h3 className="card-name">{name}</h3>
