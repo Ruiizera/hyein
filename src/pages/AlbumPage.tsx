@@ -60,13 +60,15 @@ export function AlbumPage() {
       <div className="page-head">
         <div>
           <h1>
-            {group.ownedCount}/{group.total} toward the legendary
+            {group.legendaryOwned
+              ? 'Legendary claimed'
+              : `${group.ownedCount}/${group.total} toward the legendary`}
           </h1>
           <p className="lede">
             {group.legendaryOwned
-              ? 'The 5★ group card is in this album.'
+              ? 'The 5★ group card is in this album. One of each 1★–4★ card was spent to claim it.'
               : group.claimReady
-                ? 'Every 1★–4★ card is here. Claim the legendary.'
+                ? 'Every 1★–4★ card is here. Claim the legendary and the set is spent.'
                 : `${missing} card${missing === 1 ? '' : 's'} still missing from 1★–4★.`}
           </p>
         </div>
@@ -86,11 +88,11 @@ export function AlbumPage() {
               <div className="claim-row">
                 <p>
                   {group.claimReady
-                    ? 'The set is complete. Claiming keeps your 1★–4★ cards and adds this one.'
-                    : 'This card is not in packs. Complete 1★–4★ to claim it.'}
+                    ? 'The set is complete. Claiming spends one of each 1★–4★ card. Extra copies stay.'
+                    : 'This card is not in packs. Complete 1★–4★ to claim it. The set is spent when you do.'}
                 </p>
                 <button className="button" type="button" disabled={!group.claimReady || pendingId !== null} onClick={() => void onClaim()}>
-                  {pendingId === albumId ? 'Claiming…' : 'Claim legendary'}
+                  {pendingId === albumId ? 'Claiming…' : 'Spend set for legendary'}
                 </button>
               </div>
             ) : null}

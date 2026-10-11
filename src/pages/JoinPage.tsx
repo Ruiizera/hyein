@@ -57,7 +57,7 @@ export function JoinPage() {
       <h1>{creating ? 'Start your album.' : 'Open your album.'}</h1>
       <p className="lede">
         {creating
-          ? 'Create an account with email and password. Three packs a day. Finish a group’s 1★–4★ cards to claim the 5★ legendary.'
+          ? 'Create an account with email and password. Three packs a day. Finish a group’s 1★–4★ cards, then spend that set to claim the 5★ legendary.'
           : 'Sign in with the email and password for this album.'}
       </p>
       <form className="join-form" onSubmit={(event) => void onSubmit(event)}>
