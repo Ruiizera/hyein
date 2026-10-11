@@ -277,7 +277,7 @@ export async function createCard(input: {
     image_url: imageUrl,
   })
   if (error) {
-    if (error.code === '23505') throw new Error('That card already exists, or this group already has a legendary.')
+    if (error.code === '23505') throw new Error(duplicateCardMessage(error))
     throw new Error(error.message)
   }
 }
@@ -311,7 +311,7 @@ export async function updateCard(input: {
     .eq('id', input.id)
 
   if (error) {
-    if (error.code === '23505') throw new Error('This group already has a legendary.')
+    if (error.code === '23505') throw new Error(duplicateCardMessage(error))
     throw new Error(error.message)
   }
 }
@@ -395,9 +395,22 @@ export async function craftCard(cardId: string): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
-export async function claimLegendary(groupId: string): Promise<void> {
-  const { error } = await getSupabase().rpc('claim_legendary', { group_id: groupId })
-  if (error) throw new Error(error.message)
+function duplicateCardMessage(error: { message?: string; details?: string }): string {
+  const detail = `${error.message ?? ''} ${error.details ?? ''}`
+  if (/cards_one_legendary_per_group/i.test(detail)) {
+    return 'Run supabase/migrations/005_multiple_legendaries.sql in the Supabase SQL editor, then add the legendary again.'
+  }
+  return 'That card already exists.'
+}
+
+export async function claimLegendary(cardId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('claim_legendary', { card_id: cardId })
+  if (error) {
+    if (/could not find the function|schema cache|PGRST202/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/005_multiple_legendaries.sql in the Supabase SQL editor, then try again.')
+    }
+    throw new Error(error.message)
+  }
 }
 
 export async function signOut(): Promise<void> {

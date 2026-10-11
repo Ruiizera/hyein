@@ -342,6 +342,9 @@ export function AdminPage() {
                 </option>
               ))}
             </select>
+            {rarity === 5 ? (
+              <p className="field-note">A group can have several 5★ cards. A player who finishes 1★–4★ chooses one of them.</p>
+            ) : null}
             <label htmlFor="card-accent">Accent</label>
             <input id="card-accent" type="color" value={accent} onChange={(event) => setAccent(event.target.value)} />
             <label htmlFor="card-image">Image</label>
@@ -404,6 +407,9 @@ export function AdminPage() {
                         </option>
                       ))}
                     </select>
+                    {editRarity === 5 ? (
+                      <p className="field-note">Several 5★ cards can share a group. Players who finish 1★–4★ choose one.</p>
+                    ) : null}
                     <label htmlFor={`edit-accent-${card.id}`}>Accent</label>
                     <input
                       id={`edit-accent-${card.id}`}
