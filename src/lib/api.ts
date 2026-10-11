@@ -122,6 +122,20 @@ export async function signInAlbum(email: string, password: string): Promise<void
   if (!player) throw new Error('This account has no album yet. Create one with a name.')
 }
 
+export async function requestPasswordReset(email: string): Promise<void> {
+  const { error } = await getSupabase().auth.resetPasswordForEmail(requireEmail(email), {
+    redirectTo: `${window.location.origin}/reset-password`,
+  })
+  if (error) throw new Error(error.message)
+}
+
+export async function updatePassword(password: string): Promise<void> {
+  const { error } = await getSupabase().auth.updateUser({
+    password: requirePassword(password),
+  })
+  if (error) throw new Error(error.message)
+}
+
 const CARD_COLUMNS = 'id, group_id, group_name, name, rarity, accent, image_url'
 
 function asCard(row: Partial<Card> & Pick<Card, 'id' | 'group_id' | 'group_name' | 'name' | 'rarity' | 'accent'>): Card {
