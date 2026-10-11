@@ -1,7 +1,7 @@
 -- Trivia.
 -- Run this once in the Supabase SQL editor, after 002_admin_images.sql.
 -- The admin writes questions from Catalog → Trivia.
--- A correct answer pays 5–25 dust at random. Keep that range in sync with
+-- A correct answer pays 50–100 dust at random. Keep that range in sync with
 -- TRIVIA_DUST_MIN and TRIVIA_DUST_MAX in src/lib/game.ts.
 -- Any answer, right or wrong, waits 5 minutes before the next question.
 
@@ -165,7 +165,7 @@ begin
 
   v_correct := p_choice = v_question.answer_index;
   if v_correct then
-    v_dust := 5 + floor(random() * 21)::int;
+    v_dust := 50 + floor(random() * 51)::int;
   end if;
 
   update public.players
@@ -323,6 +323,6 @@ grant execute on function public.delete_trivia(uuid) to authenticated;
 comment on function public.trivia_state() is
   'The signed-in player''s current trivia question, or the cooldown if they answered in the last 5 minutes.';
 comment on function public.answer_trivia(uuid, int) is
-  'Answers the current question. A correct answer pays 5-25 dust. The next question waits 5 minutes.';
+  'Answers the current question. A correct answer pays 50-100 dust. The next question waits 5 minutes.';
 
 notify pgrst, 'reload schema';

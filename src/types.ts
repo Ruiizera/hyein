@@ -96,3 +96,16 @@ export type TriviaResult = {
   secondsLeft: number
   answer: string
 }
+
+export type WorkState = {
+  readyAt: string
+  secondsLeft: number
+}
+
+export type WorkResult = {
+  dustGained: number
+  stardust: number
+  readyAt: string
+  secondsLeft: number
+  pull: Pull
+}

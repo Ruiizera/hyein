@@ -13,6 +13,8 @@ import type {
   TriviaQuestion,
   TriviaResult,
   TriviaState,
+  WorkResult,
+  WorkState,
 } from '../types.ts'
 
 export type AdminStatus = {
@@ -513,6 +515,49 @@ export async function updateTrivia(input: {
       throw new Error('Run supabase/migrations/006_trivia_edit.sql in the Supabase SQL editor, then try again.')
     }
     throw new Error(error.message)
+  }
+}
+
+function withWorkHint(message: string): string {
+  if (/could not find the function|schema cache|PGRST202|work_ready_at/i.test(message)) {
+    return 'Run supabase/migrations/007_work.sql in the Supabase SQL editor, then refresh.'
+  }
+  return message
+}
+
+export async function fetchWork(): Promise<WorkState> {
+  const { data, error } = await getSupabase().rpc('work_state')
+  if (error) throw new Error(withWorkHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('Work came back empty')
+  const record = data as Record<string, unknown>
+  if (typeof record.ready_at !== 'string' || typeof record.seconds_left !== 'number') {
+    throw new Error('Work came back in an unexpected shape')
+  }
+  return {
+    readyAt: record.ready_at,
+    secondsLeft: record.seconds_left,
+  }
+}
+
+export async function doWork(): Promise<WorkResult> {
+  const { data, error } = await getSupabase().rpc('do_work')
+  if (error) throw new Error(withWorkHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The shift came back empty')
+  const record = data as Record<string, unknown>
+  if (
+    typeof record.dust_gained !== 'number' ||
+    typeof record.stardust !== 'number' ||
+    typeof record.ready_at !== 'string' ||
+    typeof record.seconds_left !== 'number'
+  ) {
+    throw new Error('The shift came back in an unexpected shape')
+  }
+  return {
+    dustGained: record.dust_gained,
+    stardust: record.stardust,
+    readyAt: record.ready_at,
+    secondsLeft: record.seconds_left,
+    pull: parsePull(record.pull),
   }
 }
 

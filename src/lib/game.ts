@@ -5,8 +5,44 @@ export const SHOP_PACK_STOCK = 5
 
 // Keep the dust range and cooldown in sync with answer_trivia in supabase/migrations/005_trivia.sql.
 export const TRIVIA_COOLDOWN_SECONDS = 5 * 60
-export const TRIVIA_DUST_MIN = 5
-export const TRIVIA_DUST_MAX = 25
+export const TRIVIA_DUST_MIN = 50
+export const TRIVIA_DUST_MAX = 100
+
+// Keep the dust range and cooldown in sync with do_work in supabase/migrations/007_work.sql.
+export const WORK_COOLDOWN_SECONDS = 10 * 60
+export const WORK_DUST_MIN = 50
+export const WORK_DUST_MAX = 200
+
+export const WORK_PHRASES = [
+  'You worked your ass off for that money.',
+  'Clocked in broke. Clocked out slightly less broke.',
+  'The shift was nasty. The dust was not.',
+  'You hauled boxes until your spine filed a complaint.',
+  'Overtime, no boss, one card. Take it.',
+  'You smiled at strangers and pocketed the dust after.',
+  'Rent energy. Album results.',
+  'You stayed one more hour and the hour paid you back.',
+  'Mop water, sore feet, a card in the pocket.',
+  'The uniform itched. The payout did not.',
+  'You worked until the playlist looped twice.',
+  'Someone yelled your name. You kept your head down and finished the shift.',
+  'Break was three minutes. The card was worth it.',
+  'You carried the heavy crate. The crate carried a card.',
+  'Double shift. Single card. Still a win.',
+  'Tips were suspicious. Dust was honest.',
+  'You clocked out like the leaderboard was watching.',
+  'Hands dirty. Binder louder.',
+  'No day off. Just dust and a new face in the album.',
+  'You hustled like the lights were about to cut.',
+  'The manager said smile. You smiled, then took the card.',
+  'Another shift in the glitter mines.',
+  'You worked like the comeback was tomorrow.',
+  'Sweat first. Stars second.',
+  'The floor was chaos. Your pocket was not.',
+  'You lost the argument with the schedule. The dust still showed up.',
+  'Closed the store. Opened the binder.',
+  'That shift should have been illegal. You got a card anyway.',
+]
 
 // Keep these costs in sync with craft_card in supabase/migrations/001_init.sql.
 export const CRAFT_COST: Record<number, number> = {
