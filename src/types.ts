@@ -16,6 +16,22 @@ export type Player = {
   packs_reset_on: string
 }
 
+export type ListedCard = {
+  id: string
+  name: string
+  groupName: string
+  rarity: number
+  accent: string
+  imageUrl: string | null
+  count: number
+}
+
+export type ListedPlayer = Player & {
+  cardsOwned: number
+  isAdmin: boolean
+  cards: ListedCard[]
+}
+
 export type OwnedCard = {
   card_id: string
   count: number

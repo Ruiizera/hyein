@@ -351,7 +351,7 @@ select {
   gap: 0.7rem;
 }
 
-.catalog-list li {
+.catalog-list > li {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -360,6 +360,72 @@ select {
   padding: 0.85rem 1rem;
   border-radius: 16px;
   background: var(--panel);
+}
+
+.players-panel {
+  margin: 0 0 2rem;
+}
+
+.players-panel h2 { margin-bottom: 0.15rem; }
+
+.players-panel .lede { margin-bottom: 1rem; }
+
+.catalog-list > li.player-entry {
+  display: grid;
+  align-items: stretch;
+}
+
+.player-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.player-summary {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.player-summary span { color: var(--muted); }
+
+.player-toggle > span:last-child {
+  color: var(--gold-bright);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.grant-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.grant-form label {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+
+.grant-form select {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.player-cards { display: grid; gap: 1rem; }
+
+.catalog-list .player-group {
+  margin: 0 0 0.55rem;
+  color: var(--gold-bright);
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
 .catalog-list p { color: var(--muted); }

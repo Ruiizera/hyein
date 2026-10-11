@@ -1,4 +1,4 @@
-import type { Card, OwnedCard, PackResult, Player, Pull } from '../types.ts'
+import type { Card, ListedCard, ListedPlayer, OwnedCard, PackResult, Player, Pull } from '../types.ts'
 
 export type AdminStatus = {
   isAdmin: boolean
@@ -150,6 +150,74 @@ export async function fetchAdminStatus(): Promise<AdminStatus> {
 export async function becomeAdmin(): Promise<void> {
   const { error } = await getSupabase().rpc('become_admin')
   if (error) throw new Error(error.message)
+}
+
+function asListedCard(value: unknown): ListedCard | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  if (typeof row.card_id !== 'string' || typeof row.name !== 'string') return null
+  return {
+    id: row.card_id,
+    name: row.name,
+    groupName: typeof row.group_name === 'string' ? row.group_name : '',
+    rarity: typeof row.rarity === 'number' ? row.rarity : 1,
+    accent: typeof row.accent === 'string' ? row.accent : '#e6cb8a',
+    imageUrl: typeof row.image_url === 'string' ? row.image_url : null,
+    count: typeof row.count === 'number' ? row.count : 1,
+  }
+}
+
+function asListedPlayer(row: Record<string, unknown>): ListedPlayer {
+  if (
+    typeof row.id !== 'string' ||
+    typeof row.display_name !== 'string' ||
+    typeof row.stardust !== 'number' ||
+    typeof row.packs_opened_today !== 'number' ||
+    typeof row.packs_reset_on !== 'string'
+  ) {
+    throw new Error('The player list came back in an unexpected shape')
+  }
+  const cards = (Array.isArray(row.cards) ? row.cards : [])
+    .flatMap((card) => {
+      const listed = asListedCard(card)
+      return listed ? [listed] : []
+    })
+    .sort((a, b) => a.groupName.localeCompare(b.groupName) || a.rarity - b.rarity || a.name.localeCompare(b.name))
+  return {
+    id: row.id,
+    display_name: row.display_name,
+    stardust: row.stardust,
+    packs_opened_today: row.packs_opened_today,
+    packs_reset_on: row.packs_reset_on.slice(0, 10),
+    cardsOwned: typeof row.cards_owned === 'number' ? row.cards_owned : cards.length,
+    isAdmin: row.is_admin === true,
+    cards,
+  }
+}
+
+export async function grantCard(playerId: string, cardId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('grant_card', { target_player: playerId, target_card: cardId })
+  if (error) {
+    if (/grant_card|schema cache|could not find the function/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/004_grant_card.sql in the Supabase SQL editor, then refresh.')
+    }
+    throw new Error(error.message)
+  }
+}
+
+export async function fetchPlayers(): Promise<ListedPlayer[]> {
+  const { data, error } = await getSupabase().rpc('list_players')
+  if (error) {
+    if (/list_players|schema cache|could not find the function/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/003_list_players.sql in the Supabase SQL editor, then refresh.')
+    }
+    throw new Error(error.message)
+  }
+  if (!Array.isArray(data)) return []
+  if (data.length > 0 && (data[0] === null || typeof data[0] !== 'object' || !('cards' in data[0]))) {
+    throw new Error('Run supabase/migrations/003_list_players.sql again in the Supabase SQL editor, then refresh.')
+  }
+  return data.map((row) => asListedPlayer(row as Record<string, unknown>))
 }
 
 function cardId(groupId: string, name: string, rarity: number): string {

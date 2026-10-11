@@ -1,7 +1,60 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { CardFace } from '../components/CardFace.tsx'
 import { useAlbum } from '../context/album-context.ts'
-import { becomeAdmin, createCard, deleteCard, messageFromError, replaceCardImage } from '../lib/api.ts'
+import { becomeAdmin, createCard, deleteCard, fetchPlayers, grantCard, messageFromError, replaceCardImage } from '../lib/api.ts'
+import { packsLeft } from '../lib/game.ts'
+import type { Card, ListedCard, ListedPlayer } from '../types.ts'
+
+function catalogByGroup(catalog: Card[]): Array<[string, Card[]]> {
+  const map = new Map<string, Card[]>()
+  for (const card of catalog) {
+    const group = map.get(card.group_name) ?? []
+    group.push(card)
+    map.set(card.group_name, group)
+  }
+  for (const group of map.values()) {
+    group.sort((a, b) => a.rarity - b.rarity || a.name.localeCompare(b.name))
+  }
+  return [...map.entries()]
+}
+
+function cardsByGroup(owned: ListedCard[]): Array<[string, ListedCard[]]> {
+  const map = new Map<string, ListedCard[]>()
+  for (const card of owned) {
+    const group = map.get(card.groupName) ?? []
+    group.push(card)
+    map.set(card.groupName, group)
+  }
+  return [...map.entries()]
+}
+
+function PlayerCards({ cards }: { cards: ListedCard[] }) {
+  if (cards.length === 0) return <p>No cards yet.</p>
+  return (
+    <div className="player-cards">
+      {cardsByGroup(cards).map(([groupName, groupCards]) => (
+        <div key={groupName}>
+          <p className="player-group">{groupName}</p>
+          <ul className="card-grid">
+            {groupCards.map((card) => (
+              <li key={card.id}>
+                <CardFace
+                  name={card.name}
+                  groupName={card.groupName}
+                  rarity={card.rarity}
+                  accent={card.accent}
+                  imageUrl={card.imageUrl}
+                  count={card.count}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 function slug(value: string): string {
   return value
@@ -12,7 +65,7 @@ function slug(value: string): string {
 }
 
 export function AdminPage() {
-  const { cards, admin, refresh } = useAlbum()
+  const { cards, admin, player, refresh } = useAlbum()
   const groups = [...new Map(cards.map((card) => [card.group_id, card.group_name])).entries()]
   const [groupId, setGroupId] = useState(groups[0]?.[0] ?? '')
   const [newGroupName, setNewGroupName] = useState('')
@@ -23,6 +76,45 @@ export function AdminPage() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [players, setPlayers] = useState<ListedPlayer[] | null>(null)
+  const [playersError, setPlayersError] = useState<string | null>(null)
+  const [openPlayerId, setOpenPlayerId] = useState<string | null>(null)
+  const [grantCardId, setGrantCardId] = useState(cards[0]?.id ?? '')
+  const [grantingId, setGrantingId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!admin.isAdmin) return
+    let cancelled = false
+    void fetchPlayers()
+      .then((rows) => {
+        if (!cancelled) setPlayers(rows)
+      })
+      .catch((caught) => {
+        if (!cancelled) setPlayersError(messageFromError(caught))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [admin.isAdmin])
+
+  async function onGrant(event: FormEvent<HTMLFormElement>, person: ListedPlayer) {
+    event.preventDefault()
+    if (!grantCardId) return
+    const owned = person.cards.some((card) => card.id === grantCardId)
+    setGrantingId(person.id)
+    setError(null)
+    setNotice(null)
+    try {
+      await grantCard(person.id, grantCardId)
+      setPlayers(await fetchPlayers())
+      if (person.id === player.id) await refresh()
+      setNotice(owned ? 'Added another copy.' : 'Card added to their collection.')
+    } catch (caught) {
+      setError(messageFromError(caught))
+    } finally {
+      setGrantingId(null)
+    }
+  }
 
   async function onBecomeAdmin() {
     setPending(true)
@@ -128,6 +220,75 @@ export function AdminPage() {
 
       {admin.isAdmin ? (
         <>
+          <section className="players-panel">
+            <h2>Players</h2>
+            <p className="lede">
+              {playersError
+                ? 'The player list is not available yet.'
+                : players
+                  ? `${players.length} ${players.length === 1 ? 'album' : 'albums'}`
+                  : 'Loading players…'}
+            </p>
+            {playersError ? <p className="banner">{playersError}</p> : null}
+            {players ? (
+              <ul className="catalog-list">
+                {players.map((person) => {
+                  const open = openPlayerId === person.id
+                  return (
+                    <li key={person.id} className="player-entry">
+                      <button
+                        className="player-toggle"
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() => setOpenPlayerId(open ? null : person.id)}
+                      >
+                        <span className="player-summary">
+                          <strong>
+                            {person.display_name}
+                            {person.id === player.id ? ' · you' : ''}
+                            {person.isAdmin ? ' · admin' : ''}
+                          </strong>
+                          <span>
+                            {person.cardsOwned} / {cards.length} cards · {person.stardust} stardust · {packsLeft(person)}{' '}
+                            packs left
+                          </span>
+                        </span>
+                        <span>{open ? 'Hide cards' : 'Show cards'}</span>
+                      </button>
+                      {open ? (
+                        <>
+                          <form className="grant-form" onSubmit={(event) => void onGrant(event, person)}>
+                            <label htmlFor={`grant-${person.id}`}>Add a card</label>
+                            <select
+                              id={`grant-${person.id}`}
+                              value={grantCardId}
+                              onChange={(event) => setGrantCardId(event.target.value)}
+                            >
+                              {catalogByGroup(cards).map(([groupName, groupCards]) => (
+                                <optgroup key={groupName} label={groupName}>
+                                  {groupCards.map((card) => (
+                                    <option key={card.id} value={card.id}>
+                                      {card.name} · {card.rarity}★
+                                      {person.cards.some((owned) => owned.id === card.id) ? ' · owned' : ''}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              ))}
+                            </select>
+                            <button className="button" type="submit" disabled={grantingId !== null || grantCardId.length === 0}>
+                              {grantingId === person.id ? 'Adding…' : 'Add to collection'}
+                            </button>
+                          </form>
+                          <PlayerCards cards={person.cards} />
+                        </>
+                      ) : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+          </section>
+
           <form className="join-form catalog-form" onSubmit={(event) => void onCreate(event)}>
             <label htmlFor="card-group">Group</label>
             <select id="card-group" value={groupId} onChange={(event) => setGroupId(event.target.value)}>
