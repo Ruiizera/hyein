@@ -30,6 +30,9 @@ export function HomePage() {
           <Link className="button secondary" to="/shop">
             Shop
           </Link>
+          <Link className="button secondary" to="/trivia">
+            Trivia
+          </Link>
         </div>
       </div>
 

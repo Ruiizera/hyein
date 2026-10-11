@@ -1,4 +1,19 @@
-import type { Card, MarketListing, OwnedCard, PackResult, PackTier, Player, Pull, ShopPack, ShopPackResult, ShopState } from '../types.ts'
+import type {
+  Card,
+  MarketListing,
+  OwnedCard,
+  PackResult,
+  PackTier,
+  Player,
+  Pull,
+  ShopPack,
+  ShopPackResult,
+  ShopState,
+  TriviaAdminQuestion,
+  TriviaQuestion,
+  TriviaResult,
+  TriviaState,
+} from '../types.ts'
 
 export type AdminStatus = {
   isAdmin: boolean
@@ -386,6 +401,118 @@ export async function buyShopPack(tier: PackTier): Promise<ShopPackResult> {
     tier: boughtTier,
     stockLeft: record.stock_left,
     pulls: record.pulls.map(parsePull),
+  }
+}
+
+function withTriviaHint(message: string): string {
+  if (/could not find the function|schema cache|PGRST202|trivia_questions|trivia_ready_at/i.test(message)) {
+    return 'Run supabase/migrations/005_trivia.sql in the Supabase SQL editor, then refresh.'
+  }
+  return message
+}
+
+function asChoices(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((choice): choice is string => typeof choice === 'string')
+}
+
+function parseTriviaQuestion(value: unknown): TriviaQuestion | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  const choices = asChoices(row.choices)
+  if (typeof row.id !== 'string' || typeof row.prompt !== 'string' || choices.length < 2) return null
+  return { id: row.id, prompt: row.prompt, choices }
+}
+
+export async function fetchTrivia(): Promise<TriviaState> {
+  const { data, error } = await getSupabase().rpc('trivia_state')
+  if (error) throw new Error(withTriviaHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('Trivia came back empty')
+  const record = data as Record<string, unknown>
+  if (typeof record.ready_at !== 'string' || typeof record.seconds_left !== 'number') {
+    throw new Error('Trivia came back in an unexpected shape')
+  }
+  const question = record.question == null ? null : parseTriviaQuestion(record.question)
+  if (record.question != null && !question) throw new Error('Trivia came back in an unexpected shape')
+  return {
+    readyAt: record.ready_at,
+    secondsLeft: record.seconds_left,
+    question,
+  }
+}
+
+export async function answerTrivia(questionId: string, choiceIndex: number): Promise<TriviaResult> {
+  const { data, error } = await getSupabase().rpc('answer_trivia', {
+    p_question_id: questionId,
+    p_choice: choiceIndex,
+  })
+  if (error) throw new Error(withTriviaHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The answer came back empty')
+  const record = data as Record<string, unknown>
+  if (
+    typeof record.correct !== 'boolean' ||
+    typeof record.dust_gained !== 'number' ||
+    typeof record.stardust !== 'number' ||
+    typeof record.ready_at !== 'string' ||
+    typeof record.seconds_left !== 'number' ||
+    typeof record.answer !== 'string'
+  ) {
+    throw new Error('The answer came back in an unexpected shape')
+  }
+  return {
+    correct: record.correct,
+    dustGained: record.dust_gained,
+    stardust: record.stardust,
+    readyAt: record.ready_at,
+    secondsLeft: record.seconds_left,
+    answer: record.answer,
+  }
+}
+
+export async function fetchTriviaQuestions(): Promise<TriviaAdminQuestion[]> {
+  const { data, error } = await getSupabase().rpc('list_trivia')
+  if (error) throw new Error(withTriviaHint(error.message))
+  if (!Array.isArray(data)) return []
+  return data.flatMap((entry) => {
+    const question = parseTriviaQuestion(entry)
+    if (!question || !entry || typeof entry !== 'object') return []
+    const answerIndex = (entry as Record<string, unknown>).answer_index
+    if (typeof answerIndex !== 'number') return []
+    return [{ ...question, answerIndex }]
+  })
+}
+
+export async function createTrivia(input: { prompt: string; choices: string[]; answerIndex: number }): Promise<void> {
+  const { error } = await getSupabase().rpc('create_trivia', {
+    p_prompt: input.prompt,
+    p_choices: input.choices,
+    p_answer: input.answerIndex,
+  })
+  if (error) throw new Error(withTriviaHint(error.message))
+}
+
+export async function deleteTrivia(questionId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('delete_trivia', { p_question_id: questionId })
+  if (error) throw new Error(withTriviaHint(error.message))
+}
+
+export async function updateTrivia(input: {
+  id: string
+  prompt: string
+  choices: string[]
+  answerIndex: number
+}): Promise<void> {
+  const { error } = await getSupabase().rpc('update_trivia', {
+    p_question_id: input.id,
+    p_prompt: input.prompt,
+    p_choices: input.choices,
+    p_answer: input.answerIndex,
+  })
+  if (error) {
+    if (/could not find the function|schema cache|PGRST202/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/006_trivia_edit.sql in the Supabase SQL editor, then try again.')
+    }
+    throw new Error(error.message)
   }
 }
 

@@ -71,3 +71,28 @@ export type ShopPackResult = {
   stockLeft: number
   pulls: Pull[]
 }
+
+export type TriviaQuestion = {
+  id: string
+  prompt: string
+  choices: string[]
+}
+
+export type TriviaAdminQuestion = TriviaQuestion & {
+  answerIndex: number
+}
+
+export type TriviaState = {
+  readyAt: string
+  secondsLeft: number
+  question: TriviaQuestion | null
+}
+
+export type TriviaResult = {
+  correct: boolean
+  dustGained: number
+  stardust: number
+  readyAt: string
+  secondsLeft: number
+  answer: string
+}

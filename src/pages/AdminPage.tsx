@@ -1,7 +1,275 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAlbum } from '../context/album-context.ts'
-import { becomeAdmin, createCard, deleteCard, messageFromError, replaceCardImage } from '../lib/api.ts'
+import {
+  becomeAdmin,
+  createCard,
+  createTrivia,
+  deleteCard,
+  deleteTrivia,
+  fetchTriviaQuestions,
+  messageFromError,
+  replaceCardImage,
+  updateTrivia,
+} from '../lib/api.ts'
+import { TRIVIA_COOLDOWN_SECONDS, TRIVIA_DUST_MAX, TRIVIA_DUST_MIN } from '../lib/game.ts'
+import type { TriviaAdminQuestion } from '../types.ts'
+
+function TriviaEditor() {
+  const [prompt, setPrompt] = useState('')
+  const [choices, setChoices] = useState(['', ''])
+  const [answerIndex, setAnswerIndex] = useState(0)
+  const [questions, setQuestions] = useState<TriviaAdminQuestion[]>([])
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editPrompt, setEditPrompt] = useState('')
+  const [editChoices, setEditChoices] = useState<string[]>([])
+  const [editAnswer, setEditAnswer] = useState(0)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void fetchTriviaQuestions()
+      .then((next) => {
+        if (!cancelled) setQuestions(next)
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setError(messageFromError(caught))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  function updateChoice(index: number, value: string) {
+    setChoices((current) => current.map((choice, choiceIndex) => (choiceIndex === index ? value : choice)))
+  }
+
+  function removeChoice(index: number) {
+    setChoices((current) => current.filter((_, choiceIndex) => choiceIndex !== index))
+    setAnswerIndex((current) => {
+      if (current === index) return 0
+      if (current > index) return current - 1
+      return current
+    })
+  }
+
+  async function onCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const nextChoices = choices.map((choice) => choice.trim())
+    setPending(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await createTrivia({ prompt, choices: nextChoices, answerIndex })
+      setQuestions(await fetchTriviaQuestions())
+      setPrompt('')
+      setChoices(['', ''])
+      setAnswerIndex(0)
+      setNotice('Question added.')
+    } catch (caught) {
+      setError(messageFromError(caught))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  function startEdit(question: TriviaAdminQuestion) {
+    setEditingId(question.id)
+    setEditPrompt(question.prompt)
+    setEditChoices([...question.choices])
+    setEditAnswer(question.answerIndex)
+    setError(null)
+    setNotice(null)
+  }
+
+  function updateEditChoice(index: number, value: string) {
+    setEditChoices((current) => current.map((choice, choiceIndex) => (choiceIndex === index ? value : choice)))
+  }
+
+  function removeEditChoice(index: number) {
+    setEditChoices((current) => current.filter((_, choiceIndex) => choiceIndex !== index))
+    setEditAnswer((current) => {
+      if (current === index) return 0
+      if (current > index) return current - 1
+      return current
+    })
+  }
+
+  async function onSaveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!editingId) return
+    setPending(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await updateTrivia({
+        id: editingId,
+        prompt: editPrompt,
+        choices: editChoices.map((choice) => choice.trim()),
+        answerIndex: editAnswer,
+      })
+      setQuestions(await fetchTriviaQuestions())
+      setEditingId(null)
+      setNotice('Question updated.')
+    } catch (caught) {
+      setError(messageFromError(caught))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function onDelete(questionId: string) {
+    setPending(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await deleteTrivia(questionId)
+      if (editingId === questionId) setEditingId(null)
+      setQuestions(await fetchTriviaQuestions())
+      setNotice('Question removed.')
+    } catch (caught) {
+      setError(messageFromError(caught))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const minutes = TRIVIA_COOLDOWN_SECONDS / 60
+
+  return (
+    <>
+      <p className="lede">
+        A correct answer pays {TRIVIA_DUST_MIN}–{TRIVIA_DUST_MAX} dust at random. The player then waits {minutes} minutes.
+      </p>
+      {error ? <p className="banner">{error}</p> : null}
+      {notice ? <p className="notice">{notice}</p> : null}
+      <form className="join-form catalog-form" onSubmit={(event) => void onCreate(event)}>
+        <label htmlFor="trivia-prompt">Question</label>
+        <textarea id="trivia-prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} required maxLength={200} />
+        <fieldset className="choice-editor">
+          <legend>Choices</legend>
+          {choices.map((choice, index) => (
+            <div key={index} className="choice-edit">
+              <label className="mark-answer">
+                <input
+                  type="radio"
+                  name="trivia-answer"
+                  checked={answerIndex === index}
+                  onChange={() => setAnswerIndex(index)}
+                />
+                Answer
+              </label>
+              <input
+                aria-label={`Choice ${index + 1}`}
+                value={choice}
+                onChange={(event) => updateChoice(index, event.target.value)}
+                required
+                maxLength={80}
+              />
+              {choices.length > 2 ? (
+                <button className="button secondary" type="button" onClick={() => removeChoice(index)}>
+                  Remove
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </fieldset>
+        {choices.length < 4 ? (
+          <button className="button secondary" type="button" onClick={() => setChoices((current) => [...current, ''])}>
+            Add choice
+          </button>
+        ) : null}
+        <button className="button" type="submit" disabled={pending || prompt.trim().length === 0}>
+          {pending ? 'Saving…' : 'Add question'}
+        </button>
+      </form>
+      {questions.length === 0 ? <p className="lede">No questions yet.</p> : null}
+      <ul className="catalog-list">
+        {questions.map((question) => (
+          <li key={question.id}>
+            {editingId === question.id ? (
+              <form className="trivia-edit" onSubmit={(event) => void onSaveEdit(event)}>
+                <label htmlFor={`edit-prompt-${question.id}`}>Question</label>
+                <textarea
+                  id={`edit-prompt-${question.id}`}
+                  value={editPrompt}
+                  onChange={(event) => setEditPrompt(event.target.value)}
+                  required
+                  maxLength={200}
+                />
+                <fieldset className="choice-editor">
+                  <legend>Choices</legend>
+                  {editChoices.map((choice, index) => (
+                    <div key={`${question.id}-${index}`} className="choice-edit">
+                      <label className="mark-answer">
+                        <input
+                          type="radio"
+                          name={`trivia-edit-${question.id}`}
+                          checked={editAnswer === index}
+                          onChange={() => setEditAnswer(index)}
+                        />
+                        Answer
+                      </label>
+                      <input
+                        aria-label={`Choice ${index + 1}`}
+                        value={choice}
+                        onChange={(event) => updateEditChoice(index, event.target.value)}
+                        required
+                        maxLength={80}
+                      />
+                      {editChoices.length > 2 ? (
+                        <button className="button secondary" type="button" onClick={() => removeEditChoice(index)}>
+                          Remove
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                </fieldset>
+                {editChoices.length < 4 ? (
+                  <button className="button secondary" type="button" onClick={() => setEditChoices((current) => [...current, ''])}>
+                    Add choice
+                  </button>
+                ) : null}
+                <div className="row-actions">
+                  <button className="button" type="submit" disabled={pending || editPrompt.trim().length === 0}>
+                    {pending ? 'Saving…' : 'Save'}
+                  </button>
+                  <button className="button secondary" type="button" disabled={pending} onClick={() => setEditingId(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <div>
+                  <strong>{question.prompt}</strong>
+                  <p>
+                    {question.choices.map((choice, index) => (
+                      <span key={`${question.id}-${index}`}>
+                        {index > 0 ? ' · ' : null}
+                        {index === question.answerIndex ? <span className="answer-mark">{choice}</span> : choice}
+                      </span>
+                    ))}
+                  </p>
+                </div>
+                <div className="row-actions">
+                  <button className="button secondary" type="button" disabled={pending} onClick={() => startEdit(question)}>
+                    Edit
+                  </button>
+                  <button className="button secondary" type="button" disabled={pending} onClick={() => void onDelete(question.id)}>
+                    Remove
+                  </button>
+                </div>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
 
 function slug(value: string): string {
   return value
@@ -23,6 +291,7 @@ export function AdminPage() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [tab, setTab] = useState<'cards' | 'trivia'>('cards')
 
   async function onBecomeAdmin() {
     setPending(true)
@@ -102,8 +371,12 @@ export function AdminPage() {
       <p className="eyebrow">Catalog</p>
       <div className="page-head">
         <div>
-          <h1>Add cards</h1>
-          <p className="lede">Upload a picture, pick the group and the star level, and the card joins the album.</p>
+          <h1>{admin.isAdmin && tab === 'trivia' ? 'Trivia' : 'Add cards'}</h1>
+          <p className="lede">
+            {admin.isAdmin && tab === 'trivia'
+              ? 'Write a question, add the choices, and mark the right one.'
+              : 'Upload a picture, pick the group and the star level, and the card joins the album.'}
+          </p>
         </div>
         <Link className="button secondary" to="/">
           Back home
@@ -123,11 +396,22 @@ export function AdminPage() {
       ) : null}
 
       {admin.ready && admin.hasAdmin && !admin.isAdmin ? (
-        <p className="lede">Only the album admin can add cards.</p>
+        <p className="lede">Only the album admin can add cards and trivia.</p>
       ) : null}
 
       {admin.isAdmin ? (
         <>
+          <div className="tabs" role="tablist" aria-label="Catalog">
+            <button type="button" role="tab" aria-selected={tab === 'cards'} onClick={() => setTab('cards')}>
+              Cards
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'trivia'} onClick={() => setTab('trivia')}>
+              Trivia
+            </button>
+          </div>
+          {tab === 'trivia' ? <TriviaEditor /> : null}
+          {tab === 'cards' ? (
+          <>
           <form className="join-form catalog-form" onSubmit={(event) => void onCreate(event)}>
             <label htmlFor="card-group">Group</label>
             <select id="card-group" value={groupId} onChange={(event) => setGroupId(event.target.value)}>
@@ -191,6 +475,8 @@ export function AdminPage() {
               </li>
             ))}
           </ul>
+          </>
+          ) : null}
         </>
       ) : null}
     </div>

@@ -3,6 +3,11 @@ import type { Card, Player } from '../types.ts'
 export const PACKS_PER_DAY = 3
 export const SHOP_PACK_STOCK = 5
 
+// Keep the dust range and cooldown in sync with answer_trivia in supabase/migrations/005_trivia.sql.
+export const TRIVIA_COOLDOWN_SECONDS = 5 * 60
+export const TRIVIA_DUST_MIN = 5
+export const TRIVIA_DUST_MAX = 25
+
 // Keep these costs in sync with craft_card in supabase/migrations/001_init.sql.
 export const CRAFT_COST: Record<number, number> = {
   1: 10,
