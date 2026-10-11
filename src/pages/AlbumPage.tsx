@@ -61,15 +61,17 @@ export function AlbumPage() {
       <div className="page-head">
         <div>
           <h1>
-            {group.ownedCount}/{group.total} toward a legendary
+            {group.legendaryOwned
+              ? 'Legendary claimed'
+              : `${group.ownedCount}/${group.total} toward a legendary`}
           </h1>
           <p className="lede">
             {group.legendaryOwned
-              ? 'The 5★ you chose is in this album.'
+              ? 'The 5★ you chose is in this album. One of each 1★–4★ card was spent to claim it.'
               : group.claimReady
                 ? severalLegendaries
-                  ? 'Every 1★–4★ card is here. Choose one legendary for this group.'
-                  : 'Every 1★–4★ card is here. Claim the legendary.'
+                  ? 'Every 1★–4★ card is here. Choose one legendary. The set is spent.'
+                  : 'Every 1★–4★ card is here. Claim the legendary and the set is spent.'
                 : `${missing} card${missing === 1 ? '' : 's'} still missing from 1★–4★.`}
           </p>
         </div>
@@ -90,15 +92,15 @@ export function AlbumPage() {
                 <p>
                   {group.claimReady
                     ? severalLegendaries
-                      ? 'The set is complete. Pick one 5★ card. Your 1★–4★ cards stay, and the other legendaries stay locked.'
-                      : 'The set is complete. Claiming keeps your 1★–4★ cards and adds this one.'
+                      ? 'The set is complete. Pick one 5★ card. Claiming spends one of each 1★–4★ card. Extra copies stay.'
+                      : 'The set is complete. Claiming spends one of each 1★–4★ card. Extra copies stay.'
                     : severalLegendaries
-                      ? 'These cards are not in packs. Complete 1★–4★ to choose one.'
-                      : 'This card is not in packs. Complete 1★–4★ to claim it.'}
+                      ? 'These cards are not in packs. Complete 1★–4★ to choose one. The set is spent when you do.'
+                      : 'This card is not in packs. Complete 1★–4★ to claim it. The set is spent when you do.'}
                 </p>
                 {group.claimReady ? null : (
                   <button className="button" type="button" disabled>
-                    {severalLegendaries ? 'Choose a legendary' : 'Claim legendary'}
+                    {severalLegendaries ? 'Choose a legendary' : 'Spend set for legendary'}
                   </button>
                 )}
               </div>
