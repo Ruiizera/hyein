@@ -151,6 +151,24 @@ p { margin: 0; }
   color: var(--danger);
 }
 
+.notice {
+  margin: 0.2rem 0;
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  background: rgba(31, 107, 69, 0.28);
+  color: var(--paper);
+}
+
+.text-button {
+  justify-self: start;
+  padding: 0.15rem 0;
+  border: 0;
+  background: none;
+  color: var(--gold-bright);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
 .gate {
   display: grid;
   align-content: center;
