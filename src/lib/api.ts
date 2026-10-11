@@ -13,6 +13,10 @@ import type {
   TriviaQuestion,
   TriviaResult,
   TriviaState,
+  Quest,
+  QuestClaim,
+  QuestKind,
+  QuestReward,
   WorkResult,
   WorkState,
 } from '../types.ts'
@@ -558,6 +562,62 @@ export async function doWork(): Promise<WorkResult> {
     readyAt: record.ready_at,
     secondsLeft: record.seconds_left,
     pull: parsePull(record.pull),
+  }
+}
+
+function withQuestHint(message: string): string {
+  if (/could not find the function|schema cache|PGRST202|player_quests/i.test(message)) {
+    return 'Run supabase/migrations/010_quests.sql in the Supabase SQL editor, then refresh.'
+  }
+  return message
+}
+
+function parseQuest(value: unknown): Quest {
+  if (!value || typeof value !== 'object') throw new Error('A quest came back in an unexpected shape')
+  const row = value as Record<string, unknown>
+  const kind = row.kind
+  const reward = row.reward
+  if (
+    typeof row.id !== 'string' ||
+    (kind !== 'work' && kind !== 'trivia' && kind !== 'buy_card' && kind !== 'buy_pack') ||
+    (reward !== 'dust' && reward !== 'card' && reward !== 'both') ||
+    typeof row.goal !== 'number' ||
+    typeof row.progress !== 'number' ||
+    typeof row.claimed !== 'boolean'
+  ) {
+    throw new Error('A quest came back in an unexpected shape')
+  }
+  return {
+    id: row.id,
+    kind: kind as QuestKind,
+    goal: row.goal,
+    progress: row.progress,
+    reward: reward as QuestReward,
+    claimed: row.claimed,
+  }
+}
+
+export async function fetchQuests(): Promise<Quest[]> {
+  const { data, error } = await getSupabase().rpc('quest_board')
+  if (error) throw new Error(withQuestHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('Quests came back empty')
+  const record = data as Record<string, unknown>
+  if (!Array.isArray(record.quests)) throw new Error('Quests came back in an unexpected shape')
+  return record.quests.map(parseQuest)
+}
+
+export async function claimQuest(questId: string): Promise<QuestClaim> {
+  const { data, error } = await getSupabase().rpc('claim_quest', { p_quest_id: questId })
+  if (error) throw new Error(withQuestHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The reward came back empty')
+  const record = data as Record<string, unknown>
+  if (typeof record.dust_gained !== 'number' || typeof record.stardust !== 'number') {
+    throw new Error('The reward came back in an unexpected shape')
+  }
+  return {
+    dustGained: record.dust_gained,
+    stardust: record.stardust,
+    pull: record.pull ? parsePull(record.pull) : null,
   }
 }
 

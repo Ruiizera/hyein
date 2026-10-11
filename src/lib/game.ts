@@ -1,4 +1,4 @@
-import type { Card, Player } from '../types.ts'
+import type { Card, Player, QuestKind, QuestReward } from '../types.ts'
 
 export const PACKS_PER_DAY = 3
 export const SHOP_PACK_STOCK = 5
@@ -12,6 +12,30 @@ export const TRIVIA_DUST_MAX = 100
 export const WORK_COOLDOWN_SECONDS = 10 * 60
 export const WORK_DUST_MIN = 50
 export const WORK_DUST_MAX = 200
+
+// Keep the dust range in sync with claim_quest in supabase/migrations/010_quests.sql.
+export const QUEST_DUST_MIN = 60
+export const QUEST_DUST_MAX = 300
+
+export function questTitle(kind: QuestKind, goal: number): string {
+  if (kind === 'work') return `Work ${goal} times`
+  if (kind === 'trivia') return `Answer trivia ${goal} times`
+  if (kind === 'buy_card') return 'Buy a card'
+  return 'Buy a pack'
+}
+
+export function questRewardLabel(reward: QuestReward): string {
+  const dust = `${QUEST_DUST_MIN}–${QUEST_DUST_MAX} dust`
+  if (reward === 'dust') return dust
+  if (reward === 'card') return 'a random 1★–4★ card'
+  return `a random 1★–4★ card and ${dust}`
+}
+
+export function questPath(kind: QuestKind): string {
+  if (kind === 'work') return '/work'
+  if (kind === 'trivia') return '/trivia'
+  return '/shop'
+}
 
 export const WORK_PHRASES = [
   'You worked your ass off for that money.',

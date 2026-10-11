@@ -36,6 +36,9 @@ export function HomePage() {
           <Link className="button secondary" to="/work">
             Work
           </Link>
+          <Link className="button secondary" to="/quests">
+            Quests
+          </Link>
         </div>
       </div>
 

@@ -41,6 +41,9 @@ export function Shell({ children }: { children: ReactNode }) {
           <Link className="button secondary" to="/work">
             Work
           </Link>
+          <Link className="button secondary" to="/quests">
+            Quests
+          </Link>
           <Link className="button secondary" to="/admin">
             Catalog
           </Link>

@@ -109,3 +109,22 @@ export type WorkResult = {
   secondsLeft: number
   pull: Pull
 }
+
+export type QuestKind = 'work' | 'trivia' | 'buy_card' | 'buy_pack'
+
+export type QuestReward = 'dust' | 'card' | 'both'
+
+export type Quest = {
+  id: string
+  kind: QuestKind
+  goal: number
+  progress: number
+  reward: QuestReward
+  claimed: boolean
+}
+
+export type QuestClaim = {
+  dustGained: number
+  stardust: number
+  pull: Pull | null
+}
