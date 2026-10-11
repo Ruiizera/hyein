@@ -292,6 +292,8 @@ export function AdminPage() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [tab, setTab] = useState<'cards' | 'trivia'>('cards')
+  const [starFilter, setStarFilter] = useState<number | null>(null)
+  const visibleCards = starFilter === null ? cards : cards.filter((card) => card.rarity === starFilter)
 
   async function onBecomeAdmin() {
     setPending(true)
@@ -452,8 +454,31 @@ export function AdminPage() {
             </button>
           </form>
 
+          <div className="star-filter" role="group" aria-label="Filter by stars">
+            <button type="button" aria-pressed={starFilter === null} onClick={() => setStarFilter(null)}>
+              All
+            </button>
+            {[1, 2, 3, 4, 5].map((star) => (
+              <button
+                key={star}
+                type="button"
+                aria-pressed={starFilter === star}
+                onClick={() => setStarFilter(star)}
+              >
+                {star}★
+              </button>
+            ))}
+          </div>
+          <p className="quiet catalog-count">
+            {starFilter === null
+              ? `${cards.length} card${cards.length === 1 ? '' : 's'}`
+              : `${visibleCards.length} card${visibleCards.length === 1 ? '' : 's'} at ${starFilter}★`}
+          </p>
+          {visibleCards.length === 0 ? (
+            <p className="lede">{starFilter === null ? 'No cards yet.' : 'No cards at this star level.'}</p>
+          ) : (
           <ul className="catalog-list">
-            {cards.map((card) => (
+            {visibleCards.map((card) => (
               <li key={card.id}>
                 <div>
                   <strong>{card.name}</strong>
@@ -475,6 +500,7 @@ export function AdminPage() {
               </li>
             ))}
           </ul>
+          )}
           </>
           ) : null}
         </>
