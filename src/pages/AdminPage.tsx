@@ -293,7 +293,14 @@ export function AdminPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [tab, setTab] = useState<'cards' | 'trivia'>('cards')
   const [starFilter, setStarFilter] = useState<number | null>(null)
-  const visibleCards = starFilter === null ? cards : cards.filter((card) => card.rarity === starFilter)
+  const [groupFilter, setGroupFilter] = useState<string | null>(null)
+  const groupFilterId = groups.some(([id]) => id === groupFilter) ? groupFilter : null
+  const groupFilterName = groups.find(([id]) => id === groupFilterId)?.[1] ?? null
+  const visibleCards = cards.filter((card) => {
+    if (starFilter !== null && card.rarity !== starFilter) return false
+    if (groupFilterId !== null && card.group_id !== groupFilterId) return false
+    return true
+  })
 
   async function onBecomeAdmin() {
     setPending(true)
@@ -454,28 +461,53 @@ export function AdminPage() {
             </button>
           </form>
 
-          <div className="star-filter" role="group" aria-label="Filter by stars">
-            <button type="button" aria-pressed={starFilter === null} onClick={() => setStarFilter(null)}>
-              All
-            </button>
-            {[1, 2, 3, 4, 5].map((star) => (
-              <button
-                key={star}
-                type="button"
-                aria-pressed={starFilter === star}
-                onClick={() => setStarFilter(star)}
+          <div className="catalog-filters">
+            <label className="filter-field" htmlFor="catalog-group-filter">
+              Group
+              <select
+                id="catalog-group-filter"
+                value={groupFilterId ?? ''}
+                onChange={(event) => setGroupFilter(event.target.value === '' ? null : event.target.value)}
               >
-                {star}★
+                <option value="">All groups</option>
+                {groups.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="star-filter" role="group" aria-label="Filter by stars">
+              <button type="button" aria-pressed={starFilter === null} onClick={() => setStarFilter(null)}>
+                All
               </button>
-            ))}
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  aria-pressed={starFilter === star}
+                  onClick={() => setStarFilter(star)}
+                >
+                  {star}★
+                </button>
+              ))}
+            </div>
           </div>
           <p className="quiet catalog-count">
-            {starFilter === null
-              ? `${cards.length} card${cards.length === 1 ? '' : 's'}`
-              : `${visibleCards.length} card${visibleCards.length === 1 ? '' : 's'} at ${starFilter}★`}
+            {visibleCards.length} card{visibleCards.length === 1 ? '' : 's'}
+            {groupFilterName ? ` in ${groupFilterName}` : ''}
+            {starFilter !== null ? ` at ${starFilter}★` : ''}
           </p>
           {visibleCards.length === 0 ? (
-            <p className="lede">{starFilter === null ? 'No cards yet.' : 'No cards at this star level.'}</p>
+            <p className="lede">
+              {cards.length === 0
+                ? 'No cards yet.'
+                : groupFilterName && starFilter !== null
+                  ? `No ${starFilter}★ cards in ${groupFilterName}.`
+                  : groupFilterName
+                    ? `No cards in ${groupFilterName}.`
+                    : 'No cards at this star level.'}
+            </p>
           ) : (
           <ul className="catalog-list">
             {visibleCards.map((card) => (

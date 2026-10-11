@@ -341,11 +341,30 @@ textarea {
 
 .catalog-form { margin: 1rem 0 1.5rem; }
 
+.catalog-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem 1rem;
+  margin-bottom: 0.7rem;
+}
+
+.filter-field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.filter-field select {
+  padding: 0.45rem 0.85rem;
+}
+
 .star-filter {
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
-  margin-bottom: 0.7rem;
 }
 
 .star-filter button {
