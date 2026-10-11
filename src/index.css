@@ -421,8 +421,17 @@ select {
 
 .catalog-list p { color: var(--muted); }
 
-.catalog-list label.button input {
-  display: none;
+.catalog-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.catalog-edit {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 0.55rem;
+  max-width: 24rem;
 }
 
 .notice {
