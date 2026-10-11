@@ -10,6 +10,7 @@ import {
   fetchPlayers,
   grantCard,
   messageFromError,
+  revokeCard,
   requestAdmin,
   reviewAdminRequest,
   updateCard,
@@ -41,7 +42,17 @@ function cardsByGroup(owned: ListedCard[]): Array<[string, ListedCard[]]> {
   return [...map.entries()]
 }
 
-function PlayerCards({ cards }: { cards: ListedCard[] }) {
+function PlayerCards({
+  cards,
+  removingId,
+  locked,
+  onRemove,
+}: {
+  cards: ListedCard[]
+  removingId: string | null
+  locked: boolean
+  onRemove: (card: ListedCard) => void
+}) {
   if (cards.length === 0) return <p>No cards yet.</p>
   return (
     <div className="player-cards">
@@ -50,7 +61,7 @@ function PlayerCards({ cards }: { cards: ListedCard[] }) {
           <p className="player-group">{groupName}</p>
           <ul className="card-grid">
             {groupCards.map((card) => (
-              <li key={card.id}>
+              <li key={card.id} className="slot">
                 <CardFace
                   name={card.name}
                   groupName={card.groupName}
@@ -59,6 +70,14 @@ function PlayerCards({ cards }: { cards: ListedCard[] }) {
                   imageUrl={card.imageUrl}
                   count={card.count}
                 />
+                <button
+                  className="button secondary"
+                  type="button"
+                  disabled={locked}
+                  onClick={() => onRemove(card)}
+                >
+                  {removingId === card.id ? 'Removing…' : card.count > 1 ? 'Remove one' : 'Remove'}
+                </button>
               </li>
             ))}
           </ul>
@@ -93,6 +112,7 @@ export function AdminPage() {
   const [openPlayerId, setOpenPlayerId] = useState<string | null>(null)
   const [grantCardId, setGrantCardId] = useState(cards[0]?.id ?? '')
   const [grantingId, setGrantingId] = useState<string | null>(null)
+  const [removingId, setRemovingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editGroupId, setEditGroupId] = useState('')
   const [editNewGroup, setEditNewGroup] = useState('')
@@ -157,6 +177,27 @@ export function AdminPage() {
       setError(messageFromError(caught))
     } finally {
       setGrantingId(null)
+    }
+  }
+
+  async function onRemove(person: ListedPlayer, card: ListedCard) {
+    const lastCopy = card.count <= 1
+    const message = lastCopy
+      ? `Remove ${card.name} from ${person.display_name}'s album?`
+      : `Remove one copy of ${card.name} from ${person.display_name}'s album?`
+    if (!window.confirm(message)) return
+    setRemovingId(card.id)
+    setError(null)
+    setNotice(null)
+    try {
+      await revokeCard(person.id, card.id)
+      setPlayers(await fetchPlayers())
+      if (person.id === player.id) await refresh()
+      setNotice(lastCopy ? 'Card removed from their collection.' : 'Removed one copy.')
+    } catch (caught) {
+      setError(messageFromError(caught))
+    } finally {
+      setRemovingId(null)
     }
   }
 
@@ -464,11 +505,20 @@ export function AdminPage() {
                                 </optgroup>
                               ))}
                             </select>
-                            <button className="button" type="submit" disabled={grantingId !== null || grantCardId.length === 0}>
+                            <button
+                              className="button"
+                              type="submit"
+                              disabled={grantingId !== null || removingId !== null || grantCardId.length === 0}
+                            >
                               {grantingId === person.id ? 'Adding…' : 'Add to collection'}
                             </button>
                           </form>
-                          <PlayerCards cards={person.cards} />
+                          <PlayerCards
+                            cards={person.cards}
+                            removingId={removingId}
+                            locked={removingId !== null || grantingId !== null}
+                            onRemove={(card) => void onRemove(person, card)}
+                          />
                         </>
                       ) : null}
                     </li>

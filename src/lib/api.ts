@@ -246,7 +246,17 @@ export async function grantCard(playerId: string, cardId: string): Promise<void>
   const { error } = await getSupabase().rpc('grant_card', { target_player: playerId, target_card: cardId })
   if (error) {
     if (/grant_card|schema cache|could not find the function/i.test(error.message)) {
-      throw new Error('Run supabase/migrations/004_grant_card.sql in the Supabase SQL editor, then refresh.')
+      throw new Error('Run supabase/migrations/006_grant_card.sql in the Supabase SQL editor, then refresh.')
+    }
+    throw new Error(error.message)
+  }
+}
+
+export async function revokeCard(playerId: string, cardId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('revoke_card', { target_player: playerId, target_card: cardId })
+  if (error) {
+    if (/revoke_card|schema cache|could not find the function/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/008_revoke_card.sql in the Supabase SQL editor, then refresh.')
     }
     throw new Error(error.message)
   }
