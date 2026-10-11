@@ -8,13 +8,19 @@ import {
   deleteCard,
   deleteTrivia,
   fetchAdminRequests,
+  fetchPlayerAlbum,
+  fetchPlayers,
   fetchTriviaQuestions,
+  grantPlayerCard,
   messageFromError,
   requestAdmin,
   reviewAdminRequest,
+  revokePlayerCard,
   updateCard,
   updateTrivia,
   type AdminRequest,
+  type PlayerAlbumCard,
+  type PlayerListEntry,
 } from '../lib/api.ts'
 import { TRIVIA_COOLDOWN_SECONDS, TRIVIA_DUST_MAX, TRIVIA_DUST_MIN } from '../lib/game.ts'
 import type { Card, TriviaAdminQuestion } from '../types.ts'
@@ -275,6 +281,118 @@ function TriviaEditor() {
   )
 }
 
+function PlayerAlbums({
+  cards,
+  players,
+  playersError,
+  loadingPlayers,
+  openPlayerId,
+  album,
+  albumError,
+  loadingAlbum,
+  grantCardId,
+  pending,
+  onOpen,
+  onGrantCardId,
+  onGrant,
+  onRevoke,
+}: {
+  cards: Card[]
+  players: PlayerListEntry[]
+  playersError: string | null
+  loadingPlayers: boolean
+  openPlayerId: string | null
+  album: PlayerAlbumCard[]
+  albumError: string | null
+  loadingAlbum: boolean
+  grantCardId: string
+  pending: boolean
+  onOpen: (playerId: string) => void
+  onGrantCardId: (cardId: string) => void
+  onGrant: (playerId: string, cardId: string) => Promise<void>
+  onRevoke: (playerId: string, card: PlayerAlbumCard) => Promise<void>
+}) {
+  const openPlayer = players.find((entry) => entry.id === openPlayerId) ?? null
+  const choices = [...cards].sort(
+    (a, b) => a.group_name.localeCompare(b.group_name) || a.rarity - b.rarity || a.name.localeCompare(b.name),
+  )
+
+  return (
+    <>
+      {playersError ? <p className="banner">{playersError}</p> : null}
+      {loadingPlayers ? <p className="lede">Loading players…</p> : null}
+      {!loadingPlayers && !playersError && players.length === 0 ? <p className="lede">No albums yet.</p> : null}
+      {!loadingPlayers && !playersError && players.length > 0 ? (
+        <ul className="catalog-list">
+          {players.map((entry) => (
+            <li key={entry.id}>
+              <div>
+                <strong>{entry.displayName}</strong>
+                <p>
+                  {entry.stardust} dust{entry.isAdmin ? ' · admin' : ''}
+                </p>
+              </div>
+              <button
+                className="button secondary"
+                type="button"
+                aria-pressed={openPlayerId === entry.id}
+                onClick={() => onOpen(entry.id)}
+              >
+                {openPlayerId === entry.id ? 'Viewing cards' : 'Cards'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {openPlayer ? (
+        <section className="player-album">
+          <h2>{openPlayer.displayName}</h2>
+          {albumError ? <p className="banner">{albumError}</p> : null}
+          {loadingAlbum ? <p className="lede">Loading cards…</p> : null}
+          {!loadingAlbum && !albumError && album.length === 0 ? <p className="lede">This album has no cards.</p> : null}
+          {!loadingAlbum && album.length > 0 ? (
+            <ul className="catalog-list">
+              {album.map((card) => (
+                <li key={card.cardId}>
+                  <div>
+                    <strong>{card.name}</strong>
+                    <p>
+                      {card.groupName} · {card.rarity}★ · {card.count}
+                    </p>
+                  </div>
+                  <button className="button secondary" type="button" disabled={pending} onClick={() => void onRevoke(openPlayer.id, card)}>
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <form
+            className="join-form catalog-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (grantCardId) void onGrant(openPlayer.id, grantCardId)
+            }}
+          >
+            <label htmlFor="grant-card">Add a card</label>
+            <select id="grant-card" value={grantCardId} onChange={(event) => onGrantCardId(event.target.value)}>
+              <option value="">Choose a card</option>
+              {choices.map((card) => (
+                <option key={card.id} value={card.id}>
+                  {card.group_name} · {card.name} · {card.rarity}★
+                </option>
+              ))}
+            </select>
+            <button className="button" type="submit" disabled={pending || grantCardId === '' || choices.length === 0}>
+              {pending ? 'Saving…' : 'Add card'}
+            </button>
+          </form>
+        </section>
+      ) : null}
+    </>
+  )
+}
+
 function slug(value: string): string {
   return value
     .toLowerCase()
@@ -302,10 +420,18 @@ export function AdminPage() {
   const [editRarity, setEditRarity] = useState(1)
   const [editAccent, setEditAccent] = useState('#f0a7c0')
   const [editFile, setEditFile] = useState<File | null>(null)
-  const [tab, setTab] = useState<'cards' | 'trivia' | 'requests'>(admin.isAdmin ? 'cards' : 'requests')
+  const [tab, setTab] = useState<'cards' | 'trivia' | 'requests' | 'players'>(admin.isAdmin ? 'cards' : 'requests')
   const [requests, setRequests] = useState<AdminRequest[]>([])
   const [requestsError, setRequestsError] = useState<string | null>(null)
   const [loadingRequests, setLoadingRequests] = useState(false)
+  const [players, setPlayers] = useState<PlayerListEntry[]>([])
+  const [playersError, setPlayersError] = useState<string | null>(null)
+  const [loadingPlayers, setLoadingPlayers] = useState(false)
+  const [openPlayerId, setOpenPlayerId] = useState<string | null>(null)
+  const [album, setAlbum] = useState<PlayerAlbumCard[]>([])
+  const [albumError, setAlbumError] = useState<string | null>(null)
+  const [loadingAlbum, setLoadingAlbum] = useState(false)
+  const [grantCardId, setGrantCardId] = useState('')
   const [starFilter, setStarFilter] = useState<number | null>(null)
   const [groupFilter, setGroupFilter] = useState<string | null>(null)
   const groupFilterId = groups.some(([id]) => id === groupFilter) ? groupFilter : null
@@ -336,6 +462,27 @@ export function AdminPage() {
       cancelled = true
     }
   }, [tab, admin.isAdmin, admin.requestsReady, admin.pendingCount])
+
+  useEffect(() => {
+    if (tab !== 'players' || !admin.isAdmin) return
+    let cancelled = false
+    void fetchPlayers()
+      .then((next) => {
+        if (!cancelled) {
+          setPlayers(next)
+          setPlayersError(null)
+        }
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setPlayersError(messageFromError(caught))
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPlayers(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [tab, admin.isAdmin])
 
   async function onBecomeAdmin() {
     setPending(true)
@@ -476,15 +623,19 @@ export function AdminPage() {
       <p className="eyebrow">Catalog</p>
       <div className="page-head">
         <div>
-          <h1>{tab === 'trivia' ? 'Trivia' : tab === 'requests' ? 'Requests' : 'Cards'}</h1>
+          <h1>
+            {tab === 'trivia' ? 'Trivia' : tab === 'requests' ? 'Requests' : tab === 'players' ? 'Players' : 'Cards'}
+          </h1>
           <p className="lede">
             {tab === 'trivia'
               ? 'Write a question, add the choices, and mark the right one.'
-              : tab === 'cards'
-                ? 'Upload a picture, pick the group and the star level, and the card joins the album. Editing keeps the card in albums that already have it. Removing it takes it out of every album.'
-                : admin.hasAdmin
-                  ? 'Players ask here. A current admin has to approve before anyone else can add cards.'
-                  : 'Nobody is admin yet. The first person can take that role. After that, other players have to ask.'}
+              : tab === 'players'
+                ? 'Open a player to see their cards, then add or remove one copy.'
+                : tab === 'cards'
+                  ? 'Upload a picture, pick the group and the star level, and the card joins the album. Editing keeps the card in albums that already have it. Removing it takes it out of every album.'
+                  : admin.hasAdmin
+                    ? 'Players ask here. A current admin has to approve before anyone else can add cards.'
+                    : 'Nobody is admin yet. The first person can take that role. After that, other players have to ask.'}
           </p>
         </div>
         <Link className="button secondary" to="/">
@@ -506,6 +657,19 @@ export function AdminPage() {
           {admin.isAdmin ? (
             <button type="button" role="tab" aria-selected={tab === 'trivia'} onClick={() => setTab('trivia')}>
               Trivia
+            </button>
+          ) : null}
+          {admin.isAdmin ? (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'players'}
+              onClick={() => {
+                setLoadingPlayers(true)
+                setTab('players')
+              }}
+            >
+              Players
             </button>
           ) : null}
           <button
@@ -589,6 +753,64 @@ export function AdminPage() {
             ? 'Only an admin can add cards. Ask from the Requests tab.'
             : 'Nobody is admin yet. Claim that role from the Requests tab.'}
         </p>
+      ) : null}
+
+      {tab === 'players' && admin.isAdmin ? (
+        <PlayerAlbums
+          cards={cards}
+          players={players}
+          playersError={playersError}
+          loadingPlayers={loadingPlayers}
+          openPlayerId={openPlayerId}
+          album={album}
+          albumError={albumError}
+          loadingAlbum={loadingAlbum}
+          grantCardId={grantCardId}
+          pending={pending}
+          onOpen={(playerId) => {
+            setOpenPlayerId(playerId)
+            setGrantCardId('')
+            setLoadingAlbum(true)
+            setAlbumError(null)
+            void fetchPlayerAlbum(playerId)
+              .then((next) => {
+                setAlbum(next)
+                setAlbumError(null)
+              })
+              .catch((caught: unknown) => setAlbumError(messageFromError(caught)))
+              .finally(() => setLoadingAlbum(false))
+          }}
+          onGrantCardId={setGrantCardId}
+          onGrant={async (playerId, cardId) => {
+            setPending(true)
+            setError(null)
+            setNotice(null)
+            try {
+              await grantPlayerCard(playerId, cardId)
+              setAlbum(await fetchPlayerAlbum(playerId))
+              setNotice('Card added.')
+            } catch (caught) {
+              setError(messageFromError(caught))
+            } finally {
+              setPending(false)
+            }
+          }}
+          onRevoke={async (playerId, card) => {
+            if (!window.confirm(`Remove one ${card.name} from this album?`)) return
+            setPending(true)
+            setError(null)
+            setNotice(null)
+            try {
+              await revokePlayerCard(playerId, card.cardId)
+              setAlbum(await fetchPlayerAlbum(playerId))
+              setNotice('Card removed.')
+            } catch (caught) {
+              setError(messageFromError(caught))
+            } finally {
+              setPending(false)
+            }
+          }}
+        />
       ) : null}
 
       {tab === 'trivia' && admin.isAdmin ? <TriviaEditor /> : null}

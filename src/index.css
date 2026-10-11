@@ -409,6 +409,12 @@ textarea {
 
 .catalog-count { margin: 0 0 0.85rem; }
 
+.player-album {
+  margin-top: 1.4rem;
+}
+
+.player-album h2 { margin-bottom: 0.8rem; }
+
 .tab-count {
   min-width: 1.3rem;
   border-radius: 999px;
