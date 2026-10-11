@@ -767,6 +767,19 @@ export async function fetchPlayerAlbum(playerId: string): Promise<PlayerAlbumCar
   return parsePlayerAlbum(data)
 }
 
+export async function grantPlayerDust(playerId: string, amount: number): Promise<number> {
+  const { data, error } = await getSupabase().rpc('grant_player_dust', { p_player: playerId, p_amount: amount })
+  if (error) {
+    if (/could not find the function|schema cache|PGRST202/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/014_player_dust.sql in the Supabase SQL editor, then refresh.')
+    }
+    throw new Error(error.message)
+  }
+  const stardust = typeof data === 'number' ? data : Number(data)
+  if (!Number.isFinite(stardust)) throw new Error('The dust update came back empty')
+  return stardust
+}
+
 export async function grantPlayerCard(playerId: string, cardId: string): Promise<void> {
   const { error } = await getSupabase().rpc('grant_player_card', { p_player: playerId, p_card_id: cardId })
   if (error) throw new Error(withPlayerAlbumHint(error.message))

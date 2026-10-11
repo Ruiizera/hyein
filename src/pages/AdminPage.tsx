@@ -12,6 +12,7 @@ import {
   fetchPlayers,
   fetchTriviaQuestions,
   grantPlayerCard,
+  grantPlayerDust,
   messageFromError,
   requestAdmin,
   reviewAdminRequest,
@@ -295,6 +296,7 @@ function PlayerAlbums({
   onOpen,
   onGrantCardId,
   onGrant,
+  onGrantDust,
   onRevoke,
 }: {
   cards: Card[]
@@ -310,9 +312,13 @@ function PlayerAlbums({
   onOpen: (playerId: string) => void
   onGrantCardId: (cardId: string) => void
   onGrant: (playerId: string, cardId: string) => Promise<void>
+  onGrantDust: (playerId: string, amount: number) => Promise<void>
   onRevoke: (playerId: string, card: PlayerAlbumCard) => Promise<void>
 }) {
+  const [dustAmount, setDustAmount] = useState('100')
   const openPlayer = players.find((entry) => entry.id === openPlayerId) ?? null
+  const dust = Number(dustAmount)
+  const dustReady = Number.isInteger(dust) && dust >= 1 && dust <= 100000
   const choices = [...cards].sort(
     (a, b) => a.group_name.localeCompare(b.group_name) || a.rarity - b.rarity || a.name.localeCompare(b.name),
   )
@@ -347,6 +353,27 @@ function PlayerAlbums({
       {openPlayer ? (
         <section className="player-album">
           <h2>{openPlayer.displayName}</h2>
+          <p className="lede">{openPlayer.stardust} dust</p>
+          <form
+            className="join-form catalog-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (dustReady) void onGrantDust(openPlayer.id, dust)
+            }}
+          >
+            <label htmlFor="grant-dust">Add dust</label>
+            <input
+              id="grant-dust"
+              inputMode="numeric"
+              min={1}
+              max={100000}
+              value={dustAmount}
+              onChange={(event) => setDustAmount(event.target.value)}
+            />
+            <button className="button" type="submit" disabled={pending || !dustReady}>
+              {pending ? 'Saving…' : 'Add dust'}
+            </button>
+          </form>
           {albumError ? <p className="banner">{albumError}</p> : null}
           {loadingAlbum ? <p className="lede">Loading cards…</p> : null}
           {!loadingAlbum && !albumError && album.length === 0 ? <p className="lede">This album has no cards.</p> : null}
@@ -630,7 +657,7 @@ export function AdminPage() {
             {tab === 'trivia'
               ? 'Write a question, add the choices, and mark the right one.'
               : tab === 'players'
-                ? 'Open a player to see their cards, then add or remove one copy.'
+                ? 'Open a player to see their cards, add dust, or add and remove one copy of a card.'
                 : tab === 'cards'
                   ? 'Upload a picture, pick the group and the star level, and the card joins the album. Editing keeps the card in albums that already have it. Removing it takes it out of every album.'
                   : admin.hasAdmin
@@ -781,6 +808,20 @@ export function AdminPage() {
               .finally(() => setLoadingAlbum(false))
           }}
           onGrantCardId={setGrantCardId}
+          onGrantDust={async (playerId, amount) => {
+            setPending(true)
+            setError(null)
+            setNotice(null)
+            try {
+              const stardust = await grantPlayerDust(playerId, amount)
+              setPlayers((current) => current.map((entry) => (entry.id === playerId ? { ...entry, stardust } : entry)))
+              setNotice(`Added ${amount} dust.`)
+            } catch (caught) {
+              setError(messageFromError(caught))
+            } finally {
+              setPending(false)
+            }
+          }}
           onGrant={async (playerId, cardId) => {
             setPending(true)
             setError(null)
