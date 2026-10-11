@@ -65,12 +65,12 @@ export function buildGroups(cards: Card[], owned: Map<string, number>): GroupAlb
 
   for (const group of map.values()) {
     const setCards = group.cards.filter((card) => card.rarity < 5)
-    const legendary = group.cards.find((card) => card.rarity === 5)
+    const legendaries = group.cards.filter((card) => card.rarity === 5)
     group.total = setCards.length
     group.ownedCount = setCards.filter((card) => (owned.get(card.id) ?? 0) > 0).length
-    group.legendaryOwned = legendary ? (owned.get(legendary.id) ?? 0) > 0 : false
+    group.legendaryOwned = legendaries.some((card) => (owned.get(card.id) ?? 0) > 0)
     group.claimReady =
-      group.total > 0 && group.ownedCount === group.total && !group.legendaryOwned && Boolean(legendary)
+      group.total > 0 && group.ownedCount === group.total && !group.legendaryOwned && legendaries.length > 0
     group.cards.sort((a, b) => a.rarity - b.rarity || a.name.localeCompare(b.name))
   }
 

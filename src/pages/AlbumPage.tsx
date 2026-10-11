@@ -26,7 +26,8 @@ export function AlbumPage() {
   }
 
   const missing = group.total - group.ownedCount
-  const albumId = group.id
+  const legendaries = group.cards.filter((card) => card.rarity === 5)
+  const severalLegendaries = legendaries.length > 1
 
   async function onCraft(cardId: string) {
     setPendingId(cardId)
@@ -41,11 +42,11 @@ export function AlbumPage() {
     }
   }
 
-  async function onClaim() {
-    setPendingId(albumId)
+  async function onClaim(cardId: string) {
+    setPendingId(cardId)
     setError(null)
     try {
-      await claimLegendary(albumId)
+      await claimLegendary(cardId)
       await refresh()
     } catch (caught) {
       setError(messageFromError(caught))
@@ -60,13 +61,15 @@ export function AlbumPage() {
       <div className="page-head">
         <div>
           <h1>
-            {group.ownedCount}/{group.total} toward the legendary
+            {group.ownedCount}/{group.total} toward a legendary
           </h1>
           <p className="lede">
             {group.legendaryOwned
-              ? 'The 5★ group card is in this album.'
+              ? 'The 5★ you chose is in this album.'
               : group.claimReady
-                ? 'Every 1★–4★ card is here. Claim the legendary.'
+                ? severalLegendaries
+                  ? 'Every 1★–4★ card is here. Choose one legendary for this group.'
+                  : 'Every 1★–4★ card is here. Claim the legendary.'
                 : `${missing} card${missing === 1 ? '' : 's'} still missing from 1★–4★.`}
           </p>
         </div>
@@ -86,12 +89,18 @@ export function AlbumPage() {
               <div className="claim-row">
                 <p>
                   {group.claimReady
-                    ? 'The set is complete. Claiming keeps your 1★–4★ cards and adds this one.'
-                    : 'This card is not in packs. Complete 1★–4★ to claim it.'}
+                    ? severalLegendaries
+                      ? 'The set is complete. Pick one 5★ card. Your 1★–4★ cards stay, and the other legendaries stay locked.'
+                      : 'The set is complete. Claiming keeps your 1★–4★ cards and adds this one.'
+                    : severalLegendaries
+                      ? 'These cards are not in packs. Complete 1★–4★ to choose one.'
+                      : 'This card is not in packs. Complete 1★–4★ to claim it.'}
                 </p>
-                <button className="button" type="button" disabled={!group.claimReady || pendingId !== null} onClick={() => void onClaim()}>
-                  {pendingId === albumId ? 'Claiming…' : 'Claim legendary'}
-                </button>
+                {group.claimReady ? null : (
+                  <button className="button" type="button" disabled>
+                    {severalLegendaries ? 'Choose a legendary' : 'Claim legendary'}
+                  </button>
+                )}
               </div>
             ) : null}
             <ul className="card-grid">
@@ -123,6 +132,16 @@ export function AlbumPage() {
                           : player.stardust < cost
                             ? `Need ${cost} dust`
                             : `Craft for ${cost} dust`}
+                      </button>
+                    ) : null}
+                    {card.rarity === 5 && group.claimReady ? (
+                      <button
+                        className="button"
+                        type="button"
+                        disabled={pendingId !== null}
+                        onClick={() => void onClaim(card.id)}
+                      >
+                        {pendingId === card.id ? 'Claiming…' : severalLegendaries ? 'Choose this' : 'Claim legendary'}
                       </button>
                     ) : null}
                   </li>

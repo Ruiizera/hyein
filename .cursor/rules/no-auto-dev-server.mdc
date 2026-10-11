@@ -1,13 +1,13 @@
 ---
-description: Do not start the dev server unless the user asks
+description: Do not run or open the app unless the user asks
 alwaysApply: true
 ---
 
-# Do not start the dev server
+# Do not run the app
 
-Do not run the app dev server, or any other long-running local server, unless the user explicitly asks to start it in this conversation.
+Do not run the app, start a dev server, or open the app in a browser while working as the agent, unless the user explicitly asks for that in this conversation.
 
-This includes `npm run dev`, `npm start`, `vite`, `vite preview`, and equivalent commands for other package managers.
+This includes `npm run dev`, `npm start`, `vite`, `vite preview`, equivalent commands for other package managers, and opening the local app to click through it.
 
 ```text
 # Do not run on your own
@@ -17,4 +17,4 @@ npm run dev
 npm run dev
 ```
 
-`npm run build` and `npm run lint` are still fine when you need to check the project. If a server is already running, leave it alone.
+`npm run build` and `npm run lint` are still fine when you need to check the project. If a server is already running, leave it alone and do not open it.
