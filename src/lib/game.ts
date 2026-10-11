@@ -17,6 +17,10 @@ export const WORK_DUST_MAX = 200
 export const QUEST_DUST_MIN = 60
 export const QUEST_DUST_MAX = 300
 
+// Keep the dust range in sync with claim_daily in supabase/migrations/011_daily.sql.
+export const DAILY_DUST_MIN = 100
+export const DAILY_DUST_MAX = 200
+
 export function questTitle(kind: QuestKind, goal: number): string {
   if (kind === 'work') return `Work ${goal} times`
   if (kind === 'trivia') return `Answer trivia ${goal} times`

@@ -2,13 +2,13 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { CardFace } from '../components/CardFace.tsx'
 import { useAlbum } from '../context/album-context.ts'
-import { claimQuest, fetchQuests, messageFromError } from '../lib/api.ts'
-import { questPath, questRewardLabel, questTitle } from '../lib/game.ts'
-import type { Quest, QuestClaim } from '../types.ts'
+import { claimDaily, claimQuest, fetchQuests, messageFromError } from '../lib/api.ts'
+import { DAILY_DUST_MAX, DAILY_DUST_MIN, questPath, questRewardLabel, questTitle } from '../lib/game.ts'
+import type { QuestBoard, QuestClaim } from '../types.ts'
 
 export function QuestsPage() {
   const { cards, refresh } = useAlbum()
-  const [quests, setQuests] = useState<Quest[] | null>(null)
+  const [board, setBoard] = useState<QuestBoard | null>(null)
   const [claim, setClaim] = useState<QuestClaim | null>(null)
   const [pendingId, setPendingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -17,7 +17,7 @@ export function QuestsPage() {
     let cancelled = false
     void fetchQuests()
       .then((next) => {
-        if (!cancelled) setQuests(next)
+        if (!cancelled) setBoard(next)
       })
       .catch((caught: unknown) => {
         if (!cancelled) setError(messageFromError(caught))
@@ -33,7 +33,7 @@ export function QuestsPage() {
     try {
       const next = await claimQuest(questId)
       setClaim(next)
-      setQuests(await fetchQuests())
+      setBoard(await fetchQuests())
       await refresh()
     } catch (caught) {
       setError(messageFromError(caught))
@@ -42,7 +42,24 @@ export function QuestsPage() {
     }
   }
 
-  const finished = quests !== null && quests.length > 0 && quests.every((quest) => quest.claimed)
+  const quests = board?.quests ?? null
+
+  async function onDaily() {
+    setPendingId('daily')
+    setError(null)
+    try {
+      const next = await claimDaily()
+      setClaim(next)
+      setBoard(await fetchQuests())
+      await refresh()
+    } catch (caught) {
+      setError(messageFromError(caught))
+    } finally {
+      setPendingId(null)
+    }
+  }
+
+  const finished = quests !== null && quests.length > 0 && quests.every((quest) => quest.claimed) && board?.dailyClaimed === true
   const pull = claim?.pull
 
   return (
@@ -53,7 +70,7 @@ export function QuestsPage() {
           <h1>{finished ? 'Today’s quests are claimed.' : 'Three quests today.'}</h1>
           <p className="lede">
             The board picks three at random: work 3 times, answer trivia a few times, buy a market card, or buy a shop pack.
-            A finished quest pays a card, 60–300 dust, or both. It resets at midnight UTC.
+            A finished quest pays a card, 60–300 dust, or both. The daily pays {DAILY_DUST_MIN}–{DAILY_DUST_MAX} dust and a random card. Both reset at midnight UTC.
           </p>
         </div>
         <Link className="button secondary" to="/">
@@ -61,7 +78,7 @@ export function QuestsPage() {
         </Link>
       </div>
       {error ? <p className="banner">{error}</p> : null}
-      {!quests && !error ? <p className="lede">Checking the board…</p> : null}
+      {!board && !error ? <p className="lede">Checking the board…</p> : null}
       {claim && claim.dustGained > 0 ? <p className="notice">+{claim.dustGained} dust.</p> : null}
       {pull ? (
         <ol className="pulls">
@@ -78,9 +95,26 @@ export function QuestsPage() {
           </li>
         </ol>
       ) : null}
-      {quests ? (
+      {board ? (
         <ul className="group-list">
-          {quests.map((quest) => {
+          <li className="group-row" style={{ '--accent': '#e6cb8a' } as CSSProperties}>
+            <div>
+              <h2>Daily</h2>
+              <p>
+                {DAILY_DUST_MIN}–{DAILY_DUST_MAX} dust and a random 1★–4★ card
+              </p>
+            </div>
+            {board.dailyClaimed ? (
+              <button className="button secondary" type="button" disabled>
+                Claimed
+              </button>
+            ) : (
+              <button className="button" type="button" disabled={pendingId !== null} onClick={() => void onDaily()}>
+                {pendingId === 'daily' ? 'Claiming…' : 'Claim daily'}
+              </button>
+            )}
+          </li>
+          {quests?.map((quest) => {
             const width = quest.goal === 0 ? 0 : Math.min(100, (quest.progress / quest.goal) * 100)
             const ready = quest.progress >= quest.goal && !quest.claimed
             return (

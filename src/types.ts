@@ -128,3 +128,8 @@ export type QuestClaim = {
   stardust: number
   pull: Pull | null
 }
+
+export type QuestBoard = {
+  quests: Quest[]
+  dailyClaimed: boolean
+}

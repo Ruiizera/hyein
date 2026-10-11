@@ -14,6 +14,7 @@ import type {
   TriviaResult,
   TriviaState,
   Quest,
+  QuestBoard,
   QuestClaim,
   QuestKind,
   QuestReward,
@@ -566,6 +567,9 @@ export async function doWork(): Promise<WorkResult> {
 }
 
 function withQuestHint(message: string): string {
+  if (/claim_daily|daily_claimed/i.test(message)) {
+    return 'Run supabase/migrations/011_daily.sql in the Supabase SQL editor, then refresh.'
+  }
   if (/could not find the function|schema cache|PGRST202|player_quests/i.test(message)) {
     return 'Run supabase/migrations/010_quests.sql in the Supabase SQL editor, then refresh.'
   }
@@ -597,13 +601,33 @@ function parseQuest(value: unknown): Quest {
   }
 }
 
-export async function fetchQuests(): Promise<Quest[]> {
+export async function fetchQuests(): Promise<QuestBoard> {
   const { data, error } = await getSupabase().rpc('quest_board')
   if (error) throw new Error(withQuestHint(error.message))
   if (!data || typeof data !== 'object') throw new Error('Quests came back empty')
   const record = data as Record<string, unknown>
-  if (!Array.isArray(record.quests)) throw new Error('Quests came back in an unexpected shape')
-  return record.quests.map(parseQuest)
+  if (!Array.isArray(record.quests) || typeof record.daily_claimed !== 'boolean') {
+    throw new Error('Run supabase/migrations/011_daily.sql in the Supabase SQL editor, then refresh.')
+  }
+  return {
+    quests: record.quests.map(parseQuest),
+    dailyClaimed: record.daily_claimed,
+  }
+}
+
+export async function claimDaily(): Promise<QuestClaim> {
+  const { data, error } = await getSupabase().rpc('claim_daily')
+  if (error) throw new Error(withQuestHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The daily came back empty')
+  const record = data as Record<string, unknown>
+  if (typeof record.dust_gained !== 'number' || typeof record.stardust !== 'number' || !record.pull) {
+    throw new Error('The daily came back in an unexpected shape')
+  }
+  return {
+    dustGained: record.dust_gained,
+    stardust: record.stardust,
+    pull: parsePull(record.pull),
+  }
 }
 
 export async function claimQuest(questId: string): Promise<QuestClaim> {
