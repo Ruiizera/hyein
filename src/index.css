@@ -409,6 +409,12 @@ textarea {
 
 .catalog-count { margin: 0 0 0.85rem; }
 
+.player-album {
+  margin-top: 1.4rem;
+}
+
+.player-album h2 { margin-bottom: 0.8rem; }
+
 .tab-count {
   min-width: 1.3rem;
   border-radius: 999px;
@@ -510,10 +516,15 @@ select {
 .badge.fresh { color: var(--ok); }
 .badge.dupe { color: #8a5a12; }
 
+.actions + .pulls,
+.actions + .pack-stack {
+  margin-top: 1.75rem;
+}
+
 .pack-stack {
   width: 148px;
   height: 210px;
-  margin-top: 1.5rem;
+  margin-top: 1.75rem;
   border-radius: 18px;
   background:
     repeating-linear-gradient(135deg, rgba(230, 203, 138, 0.35) 0 10px, transparent 10px 18px),

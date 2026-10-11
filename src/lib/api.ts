@@ -39,6 +39,21 @@ export type AdminRequest = {
   createdAt: string
 }
 
+export type PlayerListEntry = {
+  id: string
+  displayName: string
+  stardust: number
+  isAdmin: boolean
+}
+
+export type PlayerAlbumCard = {
+  cardId: string
+  name: string
+  groupName: string
+  rarity: number
+  count: number
+}
+
 const emptyAdmin: AdminStatus = {
   isAdmin: false,
   hasAdmin: false,
@@ -239,6 +254,32 @@ export async function fetchAdminRequests(): Promise<AdminRequest[]> {
         id: item.id,
         displayName: item.display_name,
         createdAt: typeof item.created_at === 'string' ? item.created_at : '',
+      },
+    ]
+  })
+}
+
+export async function fetchPlayers(): Promise<PlayerListEntry[]> {
+  const { data, error } = await getSupabase().rpc('list_players')
+  if (error) {
+    if (/could not find the function|schema cache|PGRST202/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/012_players.sql in the Supabase SQL editor, then refresh.')
+    }
+    throw new Error(error.message)
+  }
+  if (!Array.isArray(data)) return []
+  return data.flatMap((row) => {
+    if (!row || typeof row !== 'object') return []
+    const item = row as Record<string, unknown>
+    if (typeof item.id !== 'string' || typeof item.display_name !== 'string' || typeof item.stardust !== 'number') {
+      return []
+    }
+    return [
+      {
+        id: item.id,
+        displayName: item.display_name,
+        stardust: item.stardust,
+        isAdmin: item.is_admin === true,
       },
     ]
   })
@@ -685,6 +726,68 @@ export async function doWork(): Promise<WorkResult> {
     secondsLeft: record.seconds_left,
     pull: parsePull(record.pull),
   }
+}
+
+function withPlayerAlbumHint(message: string): string {
+  if (/could not find the function|schema cache|PGRST202/i.test(message)) {
+    return 'Run supabase/migrations/013_player_cards.sql in the Supabase SQL editor, then refresh.'
+  }
+  return message
+}
+
+function parsePlayerAlbum(data: unknown): PlayerAlbumCard[] {
+  if (!Array.isArray(data)) return []
+  return data.flatMap((row) => {
+    if (!row || typeof row !== 'object') return []
+    const item = row as Record<string, unknown>
+    if (
+      typeof item.card_id !== 'string' ||
+      typeof item.name !== 'string' ||
+      typeof item.group_name !== 'string' ||
+      typeof item.rarity !== 'number' ||
+      typeof item.count !== 'number'
+    ) {
+      return []
+    }
+    return [
+      {
+        cardId: item.card_id,
+        name: item.name,
+        groupName: item.group_name,
+        rarity: item.rarity,
+        count: item.count,
+      },
+    ]
+  })
+}
+
+export async function fetchPlayerAlbum(playerId: string): Promise<PlayerAlbumCard[]> {
+  const { data, error } = await getSupabase().rpc('player_album', { p_player: playerId })
+  if (error) throw new Error(withPlayerAlbumHint(error.message))
+  return parsePlayerAlbum(data)
+}
+
+export async function grantPlayerDust(playerId: string, amount: number): Promise<number> {
+  const { data, error } = await getSupabase().rpc('grant_player_dust', { p_player: playerId, p_amount: amount })
+  if (error) {
+    if (/could not find the function|schema cache|PGRST202/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/014_player_dust.sql in the Supabase SQL editor, then refresh.')
+    }
+    throw new Error(error.message)
+  }
+  const stardust = typeof data === 'number' ? data : Number(data)
+  if (!Number.isFinite(stardust)) throw new Error('The dust update came back empty')
+  return stardust
+}
+
+export async function grantPlayerCard(playerId: string, cardId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('grant_player_card', { p_player: playerId, p_card_id: cardId })
+  if (error) throw new Error(withPlayerAlbumHint(error.message))
+}
+
+export async function revokePlayerCard(playerId: string, cardId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('revoke_player_card', { p_player: playerId, p_card_id: cardId })
+  if (error) throw new Error(withPlayerAlbumHint(error.message))
 }
 
 function withQuestHint(message: string): string {
