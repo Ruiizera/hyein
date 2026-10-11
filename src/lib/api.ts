@@ -1,9 +1,51 @@
-import type { Card, OwnedCard, PackResult, Player, Pull } from '../types.ts'
+import type {
+  Card,
+  MarketListing,
+  OwnedCard,
+  PackResult,
+  PackTier,
+  Player,
+  Pull,
+  ShopPack,
+  ShopPackResult,
+  ShopState,
+  TriviaAdminQuestion,
+  TriviaQuestion,
+  TriviaResult,
+  TriviaState,
+  Quest,
+  QuestBoard,
+  QuestClaim,
+  QuestKind,
+  QuestReward,
+  WorkResult,
+  WorkState,
+} from '../types.ts'
+
+export type AdminRequestStatus = 'pending' | 'denied'
 
 export type AdminStatus = {
   isAdmin: boolean
   hasAdmin: boolean
   ready: boolean
+  requestsReady: boolean
+  requestStatus: AdminRequestStatus | null
+  pendingCount: number
+}
+
+export type AdminRequest = {
+  id: string
+  displayName: string
+  createdAt: string
+}
+
+const emptyAdmin: AdminStatus = {
+  isAdmin: false,
+  hasAdmin: false,
+  ready: false,
+  requestsReady: false,
+  requestStatus: null,
+  pendingCount: 0,
 }
 import { getSupabase } from './supabase.ts'
 
@@ -122,6 +164,20 @@ export async function signInAlbum(email: string, password: string): Promise<void
   if (!player) throw new Error('This account has no album yet. Create one with a name.')
 }
 
+export async function requestPasswordReset(email: string): Promise<void> {
+  const { error } = await getSupabase().auth.resetPasswordForEmail(requireEmail(email), {
+    redirectTo: `${window.location.origin}/reset-password`,
+  })
+  if (error) throw new Error(error.message)
+}
+
+export async function updatePassword(password: string): Promise<void> {
+  const { error } = await getSupabase().auth.updateUser({
+    password: requirePassword(password),
+  })
+  if (error) throw new Error(error.message)
+}
+
 const CARD_COLUMNS = 'id, group_id, group_name, name, rarity, accent, image_url'
 
 function asCard(row: Partial<Card> & Pick<Card, 'id' | 'group_id' | 'group_name' | 'name' | 'rarity' | 'accent'>): Card {
@@ -136,19 +192,63 @@ function asCard(row: Partial<Card> & Pick<Card, 'id' | 'group_id' | 'group_name'
   }
 }
 
+function asRequestStatus(value: unknown): AdminRequestStatus | null {
+  if (value === 'pending' || value === 'denied') return value
+  return null
+}
+
 export async function fetchAdminStatus(): Promise<AdminStatus> {
   const { data, error } = await getSupabase().rpc('admin_status')
-  if (error) return { isAdmin: false, hasAdmin: false, ready: false }
-  const row = data as { is_admin?: boolean; has_admin?: boolean } | null
+  if (error || !data || typeof data !== 'object') return emptyAdmin
+  const row = data as {
+    is_admin?: boolean
+    has_admin?: boolean
+    request_status?: unknown
+    pending_count?: unknown
+  }
   return {
-    isAdmin: row?.is_admin === true,
-    hasAdmin: row?.has_admin === true,
+    isAdmin: row.is_admin === true,
+    hasAdmin: row.has_admin === true,
     ready: true,
+    requestsReady: 'pending_count' in row,
+    requestStatus: asRequestStatus(row.request_status),
+    pendingCount: typeof row.pending_count === 'number' ? row.pending_count : 0,
   }
 }
 
 export async function becomeAdmin(): Promise<void> {
   const { error } = await getSupabase().rpc('become_admin')
+  if (error) throw new Error(error.message)
+}
+
+export async function requestAdmin(): Promise<void> {
+  const { error } = await getSupabase().rpc('request_admin')
+  if (error) throw new Error(error.message)
+}
+
+export async function fetchAdminRequests(): Promise<AdminRequest[]> {
+  const { data, error } = await getSupabase().rpc('list_admin_requests')
+  if (error) throw new Error(error.message)
+  if (!Array.isArray(data)) return []
+  return data.flatMap((row) => {
+    if (!row || typeof row !== 'object') return []
+    const item = row as Record<string, unknown>
+    if (typeof item.id !== 'string' || typeof item.display_name !== 'string') return []
+    return [
+      {
+        id: item.id,
+        displayName: item.display_name,
+        createdAt: typeof item.created_at === 'string' ? item.created_at : '',
+      },
+    ]
+  })
+}
+
+export async function reviewAdminRequest(requestId: string, approve: boolean): Promise<void> {
+  const { error } = await getSupabase().rpc('review_admin_request', {
+    request_id: requestId,
+    approve,
+  })
   if (error) throw new Error(error.message)
 }
 
@@ -199,21 +299,51 @@ export async function createCard(input: {
     image_url: imageUrl,
   })
   if (error) {
-    if (error.code === '23505') throw new Error('That card already exists, or this group already has a legendary.')
+    if (error.code === '23505') throw new Error(duplicateCardMessage(error))
     throw new Error(error.message)
   }
 }
 
-export async function replaceCardImage(cardIdValue: string, file: File): Promise<void> {
-  const imageUrl = await uploadCardImage(cardIdValue, file)
-  const { error } = await getSupabase().from('cards').update({ image_url: imageUrl }).eq('id', cardIdValue)
-  if (error) throw new Error(error.message)
+export async function updateCard(input: {
+  id: string
+  groupId: string
+  groupName: string
+  name: string
+  rarity: number
+  accent: string
+  file: File | null
+}): Promise<void> {
+  const name = input.name.trim()
+  const groupName = input.groupName.trim()
+  if (name.length < 1) throw new Error('Enter a card name')
+  if (groupName.length < 1) throw new Error('Enter a group name')
+  if (input.rarity < 1 || input.rarity > 5) throw new Error('Stars must be between 1 and 5')
+
+  const imageUrl = input.file ? await uploadCardImage(input.id, input.file) : null
+  const { error } = await getSupabase()
+    .from('cards')
+    .update({
+      group_id: input.groupId.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      group_name: groupName,
+      name,
+      rarity: input.rarity,
+      accent: input.accent,
+      ...(imageUrl ? { image_url: imageUrl } : {}),
+    })
+    .eq('id', input.id)
+
+  if (error) {
+    if (error.code === '23505') throw new Error(duplicateCardMessage(error))
+    throw new Error(error.message)
+  }
 }
 
 export async function deleteCard(cardIdValue: string): Promise<void> {
-  const { error } = await getSupabase().from('cards').delete().eq('id', cardIdValue)
+  const { error } = await getSupabase().rpc('delete_card', { card_id: cardIdValue })
   if (error) {
-    if (error.code === '23503') throw new Error('Someone already owns this card, so it cannot be removed.')
+    if (/could not find the function|schema cache|PGRST202/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/004_card_edit_delete.sql in the Supabase SQL editor, then try again.')
+    }
     throw new Error(error.message)
   }
 }
@@ -287,12 +417,363 @@ export async function craftCard(cardId: string): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
-export async function claimLegendary(groupId: string): Promise<void> {
-  const { error } = await getSupabase().rpc('claim_legendary', { group_id: groupId })
-  if (error) throw new Error(error.message)
+function duplicateCardMessage(error: { message?: string; details?: string }): string {
+  const detail = `${error.message ?? ''} ${error.details ?? ''}`
+  if (/cards_one_legendary_per_group/i.test(detail)) {
+    return 'Run supabase/migrations/005_multiple_legendaries.sql in the Supabase SQL editor, then add the legendary again.'
+  }
+  return 'That card already exists.'
+}
+
+export async function claimLegendary(cardId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('claim_legendary', { card_id: cardId })
+  if (error) {
+    if (/could not find the function|schema cache|PGRST202/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/005_multiple_legendaries.sql in the Supabase SQL editor, then try again.')
+    }
+    throw new Error(error.message)
+  }
 }
 
 export async function signOut(): Promise<void> {
   const { error } = await getSupabase().auth.signOut()
   if (error) throw new Error(error.message)
+}
+
+const PACK_TIERS: PackTier[] = ['common', 'uncommon', 'rare', 'legendary']
+
+function withShopHint(message: string): string {
+  if (/could not find the function|schema cache|PGRST202|pack_stock|market_listings/i.test(message)) {
+    return 'Run supabase/migrations/004_shop.sql in the Supabase SQL editor, then refresh.'
+  }
+  return message
+}
+
+function asPackTier(value: unknown): PackTier | null {
+  return PACK_TIERS.find((tier) => tier === value) ?? null
+}
+
+function parseOdds(value: unknown): { rarity: number; percent: number }[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object') return []
+    const row = entry as Record<string, unknown>
+    if (typeof row.rarity !== 'number' || typeof row.percent !== 'number') return []
+    return [{ rarity: row.rarity, percent: row.percent }]
+  })
+}
+
+function parseShopPack(value: unknown): ShopPack | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  const tier = asPackTier(row.tier)
+  if (!tier || typeof row.price !== 'number' || typeof row.stock_left !== 'number') return null
+  return {
+    tier,
+    price: row.price,
+    stockLeft: row.stock_left,
+    odds: parseOdds(row.odds),
+  }
+}
+
+function parseListing(value: unknown): MarketListing | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  if (typeof row.id !== 'string' || typeof row.card_id !== 'string' || typeof row.name !== 'string') return null
+  if (typeof row.rarity !== 'number' || typeof row.price !== 'number') return null
+  return {
+    id: row.id,
+    cardId: row.card_id,
+    name: row.name,
+    rarity: row.rarity,
+    groupName: typeof row.group_name === 'string' ? row.group_name : '',
+    accent: typeof row.accent === 'string' ? row.accent : '#e6cb8a',
+    imageUrl: typeof row.image_url === 'string' ? row.image_url : null,
+    price: row.price,
+    sold: row.sold === true,
+    buyerName: typeof row.buyer_name === 'string' ? row.buyer_name : null,
+  }
+}
+
+export async function fetchShop(): Promise<ShopState> {
+  const { data, error } = await getSupabase().rpc('shop_board')
+  if (error) throw new Error(withShopHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The shop came back empty')
+  const record = data as Record<string, unknown>
+  if (!Array.isArray(record.packs) || !Array.isArray(record.listings)) {
+    throw new Error('The shop came back in an unexpected shape')
+  }
+  return {
+    packs: record.packs.flatMap((pack) => {
+      const parsed = parseShopPack(pack)
+      return parsed ? [parsed] : []
+    }),
+    listings: record.listings.flatMap((listing) => {
+      const parsed = parseListing(listing)
+      return parsed ? [parsed] : []
+    }),
+  }
+}
+
+export async function buyShopPack(tier: PackTier): Promise<ShopPackResult> {
+  const { data, error } = await getSupabase().rpc('buy_shop_pack', { p_tier: tier })
+  if (error) throw new Error(withShopHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The pack came back empty')
+  const record = data as Record<string, unknown>
+  const boughtTier = asPackTier(record.tier)
+  if (!boughtTier || !Array.isArray(record.pulls) || typeof record.stardust !== 'number' || typeof record.stock_left !== 'number') {
+    throw new Error('The pack came back in an unexpected shape')
+  }
+  return {
+    stardust: record.stardust,
+    tier: boughtTier,
+    stockLeft: record.stock_left,
+    pulls: record.pulls.map(parsePull),
+  }
+}
+
+function withTriviaHint(message: string): string {
+  if (/could not find the function|schema cache|PGRST202|trivia_questions|trivia_ready_at/i.test(message)) {
+    return 'Run supabase/migrations/005_trivia.sql in the Supabase SQL editor, then refresh.'
+  }
+  return message
+}
+
+function asChoices(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((choice): choice is string => typeof choice === 'string')
+}
+
+function parseTriviaQuestion(value: unknown): TriviaQuestion | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  const choices = asChoices(row.choices)
+  if (typeof row.id !== 'string' || typeof row.prompt !== 'string' || choices.length < 2) return null
+  return { id: row.id, prompt: row.prompt, choices }
+}
+
+export async function fetchTrivia(): Promise<TriviaState> {
+  const { data, error } = await getSupabase().rpc('trivia_state')
+  if (error) throw new Error(withTriviaHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('Trivia came back empty')
+  const record = data as Record<string, unknown>
+  if (typeof record.ready_at !== 'string' || typeof record.seconds_left !== 'number') {
+    throw new Error('Trivia came back in an unexpected shape')
+  }
+  const question = record.question == null ? null : parseTriviaQuestion(record.question)
+  if (record.question != null && !question) throw new Error('Trivia came back in an unexpected shape')
+  return {
+    readyAt: record.ready_at,
+    secondsLeft: record.seconds_left,
+    question,
+  }
+}
+
+export async function answerTrivia(questionId: string, choiceIndex: number): Promise<TriviaResult> {
+  const { data, error } = await getSupabase().rpc('answer_trivia', {
+    p_question_id: questionId,
+    p_choice: choiceIndex,
+  })
+  if (error) throw new Error(withTriviaHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The answer came back empty')
+  const record = data as Record<string, unknown>
+  if (
+    typeof record.correct !== 'boolean' ||
+    typeof record.dust_gained !== 'number' ||
+    typeof record.stardust !== 'number' ||
+    typeof record.ready_at !== 'string' ||
+    typeof record.seconds_left !== 'number' ||
+    typeof record.answer !== 'string'
+  ) {
+    throw new Error('The answer came back in an unexpected shape')
+  }
+  return {
+    correct: record.correct,
+    dustGained: record.dust_gained,
+    stardust: record.stardust,
+    readyAt: record.ready_at,
+    secondsLeft: record.seconds_left,
+    answer: record.answer,
+  }
+}
+
+export async function fetchTriviaQuestions(): Promise<TriviaAdminQuestion[]> {
+  const { data, error } = await getSupabase().rpc('list_trivia')
+  if (error) throw new Error(withTriviaHint(error.message))
+  if (!Array.isArray(data)) return []
+  return data.flatMap((entry) => {
+    const question = parseTriviaQuestion(entry)
+    if (!question || !entry || typeof entry !== 'object') return []
+    const answerIndex = (entry as Record<string, unknown>).answer_index
+    if (typeof answerIndex !== 'number') return []
+    return [{ ...question, answerIndex }]
+  })
+}
+
+export async function createTrivia(input: { prompt: string; choices: string[]; answerIndex: number }): Promise<void> {
+  const { error } = await getSupabase().rpc('create_trivia', {
+    p_prompt: input.prompt,
+    p_choices: input.choices,
+    p_answer: input.answerIndex,
+  })
+  if (error) throw new Error(withTriviaHint(error.message))
+}
+
+export async function deleteTrivia(questionId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('delete_trivia', { p_question_id: questionId })
+  if (error) throw new Error(withTriviaHint(error.message))
+}
+
+export async function updateTrivia(input: {
+  id: string
+  prompt: string
+  choices: string[]
+  answerIndex: number
+}): Promise<void> {
+  const { error } = await getSupabase().rpc('update_trivia', {
+    p_question_id: input.id,
+    p_prompt: input.prompt,
+    p_choices: input.choices,
+    p_answer: input.answerIndex,
+  })
+  if (error) {
+    if (/could not find the function|schema cache|PGRST202/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/006_trivia_edit.sql in the Supabase SQL editor, then try again.')
+    }
+    throw new Error(error.message)
+  }
+}
+
+function withWorkHint(message: string): string {
+  if (/could not find the function|schema cache|PGRST202|work_ready_at/i.test(message)) {
+    return 'Run supabase/migrations/007_work.sql in the Supabase SQL editor, then refresh.'
+  }
+  return message
+}
+
+export async function fetchWork(): Promise<WorkState> {
+  const { data, error } = await getSupabase().rpc('work_state')
+  if (error) throw new Error(withWorkHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('Work came back empty')
+  const record = data as Record<string, unknown>
+  if (typeof record.ready_at !== 'string' || typeof record.seconds_left !== 'number') {
+    throw new Error('Work came back in an unexpected shape')
+  }
+  return {
+    readyAt: record.ready_at,
+    secondsLeft: record.seconds_left,
+  }
+}
+
+export async function doWork(): Promise<WorkResult> {
+  const { data, error } = await getSupabase().rpc('do_work')
+  if (error) throw new Error(withWorkHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The shift came back empty')
+  const record = data as Record<string, unknown>
+  if (
+    typeof record.dust_gained !== 'number' ||
+    typeof record.stardust !== 'number' ||
+    typeof record.ready_at !== 'string' ||
+    typeof record.seconds_left !== 'number'
+  ) {
+    throw new Error('The shift came back in an unexpected shape')
+  }
+  return {
+    dustGained: record.dust_gained,
+    stardust: record.stardust,
+    readyAt: record.ready_at,
+    secondsLeft: record.seconds_left,
+    pull: parsePull(record.pull),
+  }
+}
+
+function withQuestHint(message: string): string {
+  if (/claim_daily|daily_claimed/i.test(message)) {
+    return 'Run supabase/migrations/011_daily.sql in the Supabase SQL editor, then refresh.'
+  }
+  if (/could not find the function|schema cache|PGRST202|player_quests/i.test(message)) {
+    return 'Run supabase/migrations/010_quests.sql in the Supabase SQL editor, then refresh.'
+  }
+  return message
+}
+
+function parseQuest(value: unknown): Quest {
+  if (!value || typeof value !== 'object') throw new Error('A quest came back in an unexpected shape')
+  const row = value as Record<string, unknown>
+  const kind = row.kind
+  const reward = row.reward
+  if (
+    typeof row.id !== 'string' ||
+    (kind !== 'work' && kind !== 'trivia' && kind !== 'buy_card' && kind !== 'buy_pack') ||
+    (reward !== 'dust' && reward !== 'card' && reward !== 'both') ||
+    typeof row.goal !== 'number' ||
+    typeof row.progress !== 'number' ||
+    typeof row.claimed !== 'boolean'
+  ) {
+    throw new Error('A quest came back in an unexpected shape')
+  }
+  return {
+    id: row.id,
+    kind: kind as QuestKind,
+    goal: row.goal,
+    progress: row.progress,
+    reward: reward as QuestReward,
+    claimed: row.claimed,
+  }
+}
+
+export async function fetchQuests(): Promise<QuestBoard> {
+  const { data, error } = await getSupabase().rpc('quest_board')
+  if (error) throw new Error(withQuestHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('Quests came back empty')
+  const record = data as Record<string, unknown>
+  if (!Array.isArray(record.quests) || typeof record.daily_claimed !== 'boolean') {
+    throw new Error('Run supabase/migrations/011_daily.sql in the Supabase SQL editor, then refresh.')
+  }
+  return {
+    quests: record.quests.map(parseQuest),
+    dailyClaimed: record.daily_claimed,
+  }
+}
+
+export async function claimDaily(): Promise<QuestClaim> {
+  const { data, error } = await getSupabase().rpc('claim_daily')
+  if (error) throw new Error(withQuestHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The daily came back empty')
+  const record = data as Record<string, unknown>
+  if (typeof record.dust_gained !== 'number' || typeof record.stardust !== 'number' || !record.pull) {
+    throw new Error('The daily came back in an unexpected shape')
+  }
+  return {
+    dustGained: record.dust_gained,
+    stardust: record.stardust,
+    pull: parsePull(record.pull),
+  }
+}
+
+export async function claimQuest(questId: string): Promise<QuestClaim> {
+  const { data, error } = await getSupabase().rpc('claim_quest', { p_quest_id: questId })
+  if (error) throw new Error(withQuestHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The reward came back empty')
+  const record = data as Record<string, unknown>
+  if (typeof record.dust_gained !== 'number' || typeof record.stardust !== 'number') {
+    throw new Error('The reward came back in an unexpected shape')
+  }
+  return {
+    dustGained: record.dust_gained,
+    stardust: record.stardust,
+    pull: record.pull ? parsePull(record.pull) : null,
+  }
+}
+
+export async function buyMarketCard(listingId: string): Promise<{ name: string; duplicate: boolean }> {
+  const { data, error } = await getSupabase().rpc('buy_market_card', { p_listing_id: listingId })
+  if (error) throw new Error(withShopHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The purchase came back empty')
+  const record = data as Record<string, unknown>
+  if (typeof record.name !== 'string') throw new Error('The purchase came back in an unexpected shape')
+  return {
+    name: record.name,
+    duplicate: record.duplicate === true,
+  }
 }

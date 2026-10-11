@@ -13,17 +13,33 @@ export function HomePage() {
         <div>
           <p className="eyebrow">Today</p>
           <h1>{left} of {PACKS_PER_DAY} packs left</h1>
-          <p className="lede">Packs reset at midnight UTC. Duplicates become stardust you can spend on a missing card.</p>
+          <p className="lede">
+            Packs reset at midnight UTC. Duplicates become stardust you can spend on a missing card, a shop pack, or a market listing.
+          </p>
         </div>
-        {left > 0 ? (
-          <Link className="button" to="/pack">
-            Open a pack
+        <div className="actions">
+          {left > 0 ? (
+            <Link className="button" to="/pack">
+              Open a pack
+            </Link>
+          ) : (
+            <button className="button" type="button" disabled>
+              No packs left today
+            </button>
+          )}
+          <Link className="button secondary" to="/shop">
+            Shop
           </Link>
-        ) : (
-          <button className="button" type="button" disabled>
-            No packs left today
-          </button>
-        )}
+          <Link className="button secondary" to="/trivia">
+            Trivia
+          </Link>
+          <Link className="button secondary" to="/work">
+            Work
+          </Link>
+          <Link className="button secondary" to="/quests">
+            Quests
+          </Link>
+        </div>
       </div>
 
       {groups.length === 0 ? (
@@ -38,7 +54,7 @@ export function HomePage() {
                   <h2>{group.name}</h2>
                   <p>
                     {group.ownedCount}/{group.total} collected
-                    {group.legendaryOwned ? ' · legendary claimed' : ''}
+                    {group.legendaryOwned ? ' · legendary claimed' : group.claimReady ? ' · choose a legendary' : ''}
                   </p>
                   <div
                     className="meter"
