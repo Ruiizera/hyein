@@ -1,9 +1,29 @@
 import type { Card, OwnedCard, PackResult, Player, Pull } from '../types.ts'
 
+export type AdminRequestStatus = 'pending' | 'denied'
+
 export type AdminStatus = {
   isAdmin: boolean
   hasAdmin: boolean
   ready: boolean
+  requestsReady: boolean
+  requestStatus: AdminRequestStatus | null
+  pendingCount: number
+}
+
+export type AdminRequest = {
+  id: string
+  displayName: string
+  createdAt: string
+}
+
+const emptyAdmin: AdminStatus = {
+  isAdmin: false,
+  hasAdmin: false,
+  ready: false,
+  requestsReady: false,
+  requestStatus: null,
+  pendingCount: 0,
 }
 import { getSupabase } from './supabase.ts'
 
@@ -122,6 +142,20 @@ export async function signInAlbum(email: string, password: string): Promise<void
   if (!player) throw new Error('This account has no album yet. Create one with a name.')
 }
 
+export async function requestPasswordReset(email: string): Promise<void> {
+  const { error } = await getSupabase().auth.resetPasswordForEmail(requireEmail(email), {
+    redirectTo: `${window.location.origin}/reset-password`,
+  })
+  if (error) throw new Error(error.message)
+}
+
+export async function updatePassword(password: string): Promise<void> {
+  const { error } = await getSupabase().auth.updateUser({
+    password: requirePassword(password),
+  })
+  if (error) throw new Error(error.message)
+}
+
 const CARD_COLUMNS = 'id, group_id, group_name, name, rarity, accent, image_url'
 
 function asCard(row: Partial<Card> & Pick<Card, 'id' | 'group_id' | 'group_name' | 'name' | 'rarity' | 'accent'>): Card {
@@ -136,19 +170,63 @@ function asCard(row: Partial<Card> & Pick<Card, 'id' | 'group_id' | 'group_name'
   }
 }
 
+function asRequestStatus(value: unknown): AdminRequestStatus | null {
+  if (value === 'pending' || value === 'denied') return value
+  return null
+}
+
 export async function fetchAdminStatus(): Promise<AdminStatus> {
   const { data, error } = await getSupabase().rpc('admin_status')
-  if (error) return { isAdmin: false, hasAdmin: false, ready: false }
-  const row = data as { is_admin?: boolean; has_admin?: boolean } | null
+  if (error || !data || typeof data !== 'object') return emptyAdmin
+  const row = data as {
+    is_admin?: boolean
+    has_admin?: boolean
+    request_status?: unknown
+    pending_count?: unknown
+  }
   return {
-    isAdmin: row?.is_admin === true,
-    hasAdmin: row?.has_admin === true,
+    isAdmin: row.is_admin === true,
+    hasAdmin: row.has_admin === true,
     ready: true,
+    requestsReady: 'pending_count' in row,
+    requestStatus: asRequestStatus(row.request_status),
+    pendingCount: typeof row.pending_count === 'number' ? row.pending_count : 0,
   }
 }
 
 export async function becomeAdmin(): Promise<void> {
   const { error } = await getSupabase().rpc('become_admin')
+  if (error) throw new Error(error.message)
+}
+
+export async function requestAdmin(): Promise<void> {
+  const { error } = await getSupabase().rpc('request_admin')
+  if (error) throw new Error(error.message)
+}
+
+export async function fetchAdminRequests(): Promise<AdminRequest[]> {
+  const { data, error } = await getSupabase().rpc('list_admin_requests')
+  if (error) throw new Error(error.message)
+  if (!Array.isArray(data)) return []
+  return data.flatMap((row) => {
+    if (!row || typeof row !== 'object') return []
+    const item = row as Record<string, unknown>
+    if (typeof item.id !== 'string' || typeof item.display_name !== 'string') return []
+    return [
+      {
+        id: item.id,
+        displayName: item.display_name,
+        createdAt: typeof item.created_at === 'string' ? item.created_at : '',
+      },
+    ]
+  })
+}
+
+export async function reviewAdminRequest(requestId: string, approve: boolean): Promise<void> {
+  const { error } = await getSupabase().rpc('review_admin_request', {
+    request_id: requestId,
+    approve,
+  })
   if (error) throw new Error(error.message)
 }
 
