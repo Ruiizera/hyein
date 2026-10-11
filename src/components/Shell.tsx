@@ -32,6 +32,9 @@ export function Shell({ children }: { children: ReactNode }) {
           <span>{packsLeft(player)} packs left</span>
         </p>
         <div className="top-actions">
+          <Link className="button secondary" to="/shop">
+            Shop
+          </Link>
           <Link className="button secondary" to="/admin">
             Catalog
           </Link>

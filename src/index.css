@@ -442,6 +442,54 @@ select {
   .pulls li { animation: none; }
 }
 
+.shop-section { margin-top: 2.2rem; }
+
+.shop-section h2,
+.pack-shop h2 { margin-bottom: 0.45rem; }
+
+.pack-shop .pulls { margin-top: 1.2rem; }
+
+.tier-list,
+.shop-grid {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+}
+
+.tier-list { display: grid; gap: 0.8rem; }
+
+.tier-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1.1rem 1.15rem;
+  border-radius: 22px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.tier-row.legendary {
+  box-shadow: inset 0 0 0 1px rgba(230, 203, 138, 0.55);
+}
+
+.tier-row h3 { margin: 0 0 0.2rem; font-size: 1.45rem; }
+
+.tier-row p { color: var(--muted); }
+
+.tier-row .odds { margin-top: 0.35rem; }
+
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.9rem;
+}
+
+.listing { display: grid; gap: 0.55rem; align-content: start; }
+
+.listing.sold .card { opacity: 0.55; }
+
 @media (max-width: 640px) {
   .stats span + span::before { content: none; margin: 0; }
 }

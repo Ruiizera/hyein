@@ -37,3 +37,37 @@ export type PackResult = {
   packs_left: number
   pulls: Pull[]
 }
+
+export type PackTier = 'common' | 'uncommon' | 'rare' | 'legendary'
+
+export type ShopPack = {
+  tier: PackTier
+  price: number
+  stockLeft: number
+  odds: { rarity: number; percent: number }[]
+}
+
+export type MarketListing = {
+  id: string
+  cardId: string
+  name: string
+  rarity: number
+  groupName: string
+  accent: string
+  imageUrl: string | null
+  price: number
+  sold: boolean
+  buyerName: string | null
+}
+
+export type ShopState = {
+  packs: ShopPack[]
+  listings: MarketListing[]
+}
+
+export type ShopPackResult = {
+  stardust: number
+  tier: PackTier
+  stockLeft: number
+  pulls: Pull[]
+}

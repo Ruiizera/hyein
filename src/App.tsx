@@ -7,6 +7,7 @@ import { HomePage } from './pages/HomePage.tsx'
 import { JoinPage } from './pages/JoinPage.tsx'
 import { PackPage } from './pages/PackPage.tsx'
 import { SetupPage } from './pages/SetupPage.tsx'
+import { ShopPage } from './pages/ShopPage.tsx'
 
 export default function App() {
   if (!isSupabaseConfigured) return <SetupPage />
@@ -18,6 +19,7 @@ export default function App() {
         <Route element={<RequirePlayer />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/pack" element={<PackPage />} />
+          <Route path="/shop" element={<ShopPage />} />
           <Route path="/album/:groupId" element={<AlbumPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

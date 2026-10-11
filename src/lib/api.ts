@@ -1,4 +1,4 @@
-import type { Card, OwnedCard, PackResult, Player, Pull } from '../types.ts'
+import type { Card, MarketListing, OwnedCard, PackResult, PackTier, Player, Pull, ShopPack, ShopPackResult, ShopState } from '../types.ts'
 
 export type AdminStatus = {
   isAdmin: boolean
@@ -295,4 +295,108 @@ export async function claimLegendary(groupId: string): Promise<void> {
 export async function signOut(): Promise<void> {
   const { error } = await getSupabase().auth.signOut()
   if (error) throw new Error(error.message)
+}
+
+const PACK_TIERS: PackTier[] = ['common', 'uncommon', 'rare', 'legendary']
+
+function withShopHint(message: string): string {
+  if (/could not find the function|schema cache|PGRST202|pack_stock|market_listings/i.test(message)) {
+    return 'Run supabase/migrations/004_shop.sql in the Supabase SQL editor, then refresh.'
+  }
+  return message
+}
+
+function asPackTier(value: unknown): PackTier | null {
+  return PACK_TIERS.find((tier) => tier === value) ?? null
+}
+
+function parseOdds(value: unknown): { rarity: number; percent: number }[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object') return []
+    const row = entry as Record<string, unknown>
+    if (typeof row.rarity !== 'number' || typeof row.percent !== 'number') return []
+    return [{ rarity: row.rarity, percent: row.percent }]
+  })
+}
+
+function parseShopPack(value: unknown): ShopPack | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  const tier = asPackTier(row.tier)
+  if (!tier || typeof row.price !== 'number' || typeof row.stock_left !== 'number') return null
+  return {
+    tier,
+    price: row.price,
+    stockLeft: row.stock_left,
+    odds: parseOdds(row.odds),
+  }
+}
+
+function parseListing(value: unknown): MarketListing | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  if (typeof row.id !== 'string' || typeof row.card_id !== 'string' || typeof row.name !== 'string') return null
+  if (typeof row.rarity !== 'number' || typeof row.price !== 'number') return null
+  return {
+    id: row.id,
+    cardId: row.card_id,
+    name: row.name,
+    rarity: row.rarity,
+    groupName: typeof row.group_name === 'string' ? row.group_name : '',
+    accent: typeof row.accent === 'string' ? row.accent : '#e6cb8a',
+    imageUrl: typeof row.image_url === 'string' ? row.image_url : null,
+    price: row.price,
+    sold: row.sold === true,
+    buyerName: typeof row.buyer_name === 'string' ? row.buyer_name : null,
+  }
+}
+
+export async function fetchShop(): Promise<ShopState> {
+  const { data, error } = await getSupabase().rpc('shop_board')
+  if (error) throw new Error(withShopHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The shop came back empty')
+  const record = data as Record<string, unknown>
+  if (!Array.isArray(record.packs) || !Array.isArray(record.listings)) {
+    throw new Error('The shop came back in an unexpected shape')
+  }
+  return {
+    packs: record.packs.flatMap((pack) => {
+      const parsed = parseShopPack(pack)
+      return parsed ? [parsed] : []
+    }),
+    listings: record.listings.flatMap((listing) => {
+      const parsed = parseListing(listing)
+      return parsed ? [parsed] : []
+    }),
+  }
+}
+
+export async function buyShopPack(tier: PackTier): Promise<ShopPackResult> {
+  const { data, error } = await getSupabase().rpc('buy_shop_pack', { p_tier: tier })
+  if (error) throw new Error(withShopHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The pack came back empty')
+  const record = data as Record<string, unknown>
+  const boughtTier = asPackTier(record.tier)
+  if (!boughtTier || !Array.isArray(record.pulls) || typeof record.stardust !== 'number' || typeof record.stock_left !== 'number') {
+    throw new Error('The pack came back in an unexpected shape')
+  }
+  return {
+    stardust: record.stardust,
+    tier: boughtTier,
+    stockLeft: record.stock_left,
+    pulls: record.pulls.map(parsePull),
+  }
+}
+
+export async function buyMarketCard(listingId: string): Promise<{ name: string; duplicate: boolean }> {
+  const { data, error } = await getSupabase().rpc('buy_market_card', { p_listing_id: listingId })
+  if (error) throw new Error(withShopHint(error.message))
+  if (!data || typeof data !== 'object') throw new Error('The purchase came back empty')
+  const record = data as Record<string, unknown>
+  if (typeof record.name !== 'string') throw new Error('The purchase came back in an unexpected shape')
+  return {
+    name: record.name,
+    duplicate: record.duplicate === true,
+  }
 }
