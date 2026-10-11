@@ -1,0 +1,20 @@
+---
+description: Do not run database migrations unless the user asks
+alwaysApply: true
+---
+
+# Do not run database migrations
+
+Do not apply SQL migrations or any other database changes unless the user explicitly asks to run them in this conversation.
+
+This includes the Supabase SQL editor, `supabase db push`, `supabase migration up`, `psql`, and any other command or API call that executes migration SQL against the project database.
+
+```text
+# Do not run on your own
+supabase db push
+
+# Only run after the user asks, for example "run the migration"
+supabase db push
+```
+
+Writing a migration file is still fine. Tell the user which file to run, and leave running it to them.

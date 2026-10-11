@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAlbum } from '../context/album-context.ts'
-import { becomeAdmin, createCard, deleteCard, messageFromError, replaceCardImage } from '../lib/api.ts'
+import { becomeAdmin, createCard, deleteCard, messageFromError, updateCard } from '../lib/api.ts'
+import type { Card } from '../types.ts'
 
 function slug(value: string): string {
   return value
@@ -23,6 +24,13 @@ export function AdminPage() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editGroupId, setEditGroupId] = useState('')
+  const [editNewGroup, setEditNewGroup] = useState('')
+  const [editName, setEditName] = useState('')
+  const [editRarity, setEditRarity] = useState(1)
+  const [editAccent, setEditAccent] = useState('#f0a7c0')
+  const [editFile, setEditFile] = useState<File | null>(null)
 
   async function onBecomeAdmin() {
     setPending(true)
@@ -66,15 +74,40 @@ export function AdminPage() {
     }
   }
 
-  async function onReplace(cardIdValue: string, nextFile: File | undefined) {
-    if (!nextFile) return
+  function startEdit(card: Card) {
+    setEditingId(card.id)
+    setEditGroupId(card.group_id)
+    setEditNewGroup('')
+    setEditName(card.name)
+    setEditRarity(card.rarity)
+    setEditAccent(card.accent)
+    setEditFile(null)
+    setError(null)
+    setNotice(null)
+  }
+
+  async function onSaveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!editingId) return
+    const chosen = groups.find((group) => group[0] === editGroupId)
+    const groupName = chosen?.[1] ?? editNewGroup.trim()
+    const nextGroupId = chosen?.[0] ?? slug(editNewGroup)
     setPending(true)
     setError(null)
     setNotice(null)
     try {
-      await replaceCardImage(cardIdValue, nextFile)
+      await updateCard({
+        id: editingId,
+        groupId: nextGroupId,
+        groupName,
+        name: editName,
+        rarity: editRarity,
+        accent: editAccent,
+        file: editFile,
+      })
       await refresh()
-      setNotice('Image updated.')
+      setEditingId(null)
+      setNotice('Card updated. Players who already own it still have it.')
     } catch (caught) {
       setError(messageFromError(caught))
     } finally {
@@ -83,13 +116,17 @@ export function AdminPage() {
   }
 
   async function onDelete(cardIdValue: string) {
+    const card = cards.find((item) => item.id === cardIdValue)
+    const label = card?.name ?? 'this card'
+    if (!window.confirm(`Remove ${label}? It will disappear from every album.`)) return
     setPending(true)
     setError(null)
     setNotice(null)
     try {
       await deleteCard(cardIdValue)
+      if (editingId === cardIdValue) setEditingId(null)
       await refresh()
-      setNotice('Card removed.')
+      setNotice('Card removed from the catalog and every album.')
     } catch (caught) {
       setError(messageFromError(caught))
     } finally {
@@ -102,8 +139,11 @@ export function AdminPage() {
       <p className="eyebrow">Catalog</p>
       <div className="page-head">
         <div>
-          <h1>Add cards</h1>
-          <p className="lede">Upload a picture, pick the group and the star level, and the card joins the album.</p>
+          <h1>Cards</h1>
+          <p className="lede">
+            Upload a picture, pick the group and the star level, and the card joins the album. Editing keeps the
+            card in albums that already have it. Removing it takes it out of every album.
+          </p>
         </div>
         <Link className="button secondary" to="/">
           Back home
@@ -171,23 +211,92 @@ export function AdminPage() {
           <ul className="catalog-list">
             {cards.map((card) => (
               <li key={card.id}>
-                <div>
-                  <strong>{card.name}</strong>
-                  <p>
-                    {card.group_name} · {card.rarity}★{card.image_url ? '' : ' · no image'}
-                  </p>
-                </div>
-                <label className="button secondary">
-                  Replace image
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
-                    onChange={(event) => void onReplace(card.id, event.target.files?.[0])}
-                  />
-                </label>
-                <button className="button secondary" type="button" disabled={pending} onClick={() => void onDelete(card.id)}>
-                  Remove
-                </button>
+                {editingId === card.id ? (
+                  <form className="catalog-edit" onSubmit={(event) => void onSaveEdit(event)}>
+                    <label htmlFor={`edit-group-${card.id}`}>Group</label>
+                    <select
+                      id={`edit-group-${card.id}`}
+                      value={editGroupId}
+                      onChange={(event) => setEditGroupId(event.target.value)}
+                    >
+                      {groups.map(([id, name]) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                      <option value="">New group</option>
+                    </select>
+                    {editGroupId === '' ? (
+                      <>
+                        <label htmlFor={`edit-new-group-${card.id}`}>New group name</label>
+                        <input
+                          id={`edit-new-group-${card.id}`}
+                          value={editNewGroup}
+                          onChange={(event) => setEditNewGroup(event.target.value)}
+                          required
+                        />
+                      </>
+                    ) : null}
+                    <label htmlFor={`edit-name-${card.id}`}>Card name</label>
+                    <input
+                      id={`edit-name-${card.id}`}
+                      value={editName}
+                      onChange={(event) => setEditName(event.target.value)}
+                      required
+                    />
+                    <label htmlFor={`edit-rarity-${card.id}`}>Stars</label>
+                    <select
+                      id={`edit-rarity-${card.id}`}
+                      value={editRarity}
+                      onChange={(event) => setEditRarity(Number(event.target.value))}
+                    >
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <option key={star} value={star}>
+                          {star} star
+                        </option>
+                      ))}
+                    </select>
+                    <label htmlFor={`edit-accent-${card.id}`}>Accent</label>
+                    <input
+                      id={`edit-accent-${card.id}`}
+                      type="color"
+                      value={editAccent}
+                      onChange={(event) => setEditAccent(event.target.value)}
+                    />
+                    <label htmlFor={`edit-image-${card.id}`}>New image</label>
+                    <input
+                      id={`edit-image-${card.id}`}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={(event) => setEditFile(event.target.files?.[0] ?? null)}
+                    />
+                    <div className="catalog-actions">
+                      <button className="button" type="submit" disabled={pending || editName.trim().length === 0}>
+                        {pending ? 'Saving…' : 'Save'}
+                      </button>
+                      <button className="button secondary" type="button" disabled={pending} onClick={() => setEditingId(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div>
+                      <strong>{card.name}</strong>
+                      <p>
+                        {card.group_name} · {card.rarity}★{card.image_url ? '' : ' · no image'}
+                      </p>
+                    </div>
+                    <div className="catalog-actions">
+                      <button className="button secondary" type="button" disabled={pending} onClick={() => startEdit(card)}>
+                        Edit
+                      </button>
+                      <button className="button secondary" type="button" disabled={pending} onClick={() => void onDelete(card.id)}>
+                        Remove
+                      </button>
+                    </div>
+                  </>
+                )}
               </li>
             ))}
           </ul>

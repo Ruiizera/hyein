@@ -204,16 +204,46 @@ export async function createCard(input: {
   }
 }
 
-export async function replaceCardImage(cardIdValue: string, file: File): Promise<void> {
-  const imageUrl = await uploadCardImage(cardIdValue, file)
-  const { error } = await getSupabase().from('cards').update({ image_url: imageUrl }).eq('id', cardIdValue)
-  if (error) throw new Error(error.message)
+export async function updateCard(input: {
+  id: string
+  groupId: string
+  groupName: string
+  name: string
+  rarity: number
+  accent: string
+  file: File | null
+}): Promise<void> {
+  const name = input.name.trim()
+  const groupName = input.groupName.trim()
+  if (name.length < 1) throw new Error('Enter a card name')
+  if (groupName.length < 1) throw new Error('Enter a group name')
+  if (input.rarity < 1 || input.rarity > 5) throw new Error('Stars must be between 1 and 5')
+
+  const imageUrl = input.file ? await uploadCardImage(input.id, input.file) : null
+  const { error } = await getSupabase()
+    .from('cards')
+    .update({
+      group_id: input.groupId.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      group_name: groupName,
+      name,
+      rarity: input.rarity,
+      accent: input.accent,
+      ...(imageUrl ? { image_url: imageUrl } : {}),
+    })
+    .eq('id', input.id)
+
+  if (error) {
+    if (error.code === '23505') throw new Error('This group already has a legendary.')
+    throw new Error(error.message)
+  }
 }
 
 export async function deleteCard(cardIdValue: string): Promise<void> {
-  const { error } = await getSupabase().from('cards').delete().eq('id', cardIdValue)
+  const { error } = await getSupabase().rpc('delete_card', { card_id: cardIdValue })
   if (error) {
-    if (error.code === '23503') throw new Error('Someone already owns this card, so it cannot be removed.')
+    if (/could not find the function|schema cache|PGRST202/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/004_card_edit_delete.sql in the Supabase SQL editor, then try again.')
+    }
     throw new Error(error.message)
   }
 }
