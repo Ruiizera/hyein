@@ -151,6 +151,24 @@ p { margin: 0; }
   color: var(--danger);
 }
 
+.notice {
+  margin: 0.2rem 0;
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  background: rgba(31, 107, 69, 0.28);
+  color: var(--paper);
+}
+
+.text-button {
+  justify-self: start;
+  padding: 0.15rem 0;
+  border: 0;
+  background: none;
+  color: var(--gold-bright);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
 .gate {
   display: grid;
   align-content: center;
@@ -252,6 +270,12 @@ textarea {
 .claim-row {
   margin-bottom: 0.9rem;
   align-items: center;
+}
+
+.field-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
 }
 
 .card-grid,
@@ -385,6 +409,15 @@ textarea {
 
 .catalog-count { margin: 0 0 0.85rem; }
 
+.tab-count {
+  min-width: 1.3rem;
+  border-radius: 999px;
+  padding: 0.05rem 0.4rem;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.75rem;
+}
+
 select {
   border: 0;
   border-radius: 14px;
@@ -414,8 +447,17 @@ select {
 
 .catalog-list p { color: var(--muted); }
 
-.catalog-list label.button input {
-  display: none;
+.catalog-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.catalog-edit {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 0.55rem;
+  max-width: 24rem;
 }
 
 .notice {
@@ -547,6 +589,9 @@ select {
 }
 
 .tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   border: 0;
   border-radius: 999px;
   padding: 0.55rem 0.95rem;

@@ -18,4 +18,4 @@ npm run dev
 npm run dev
 ```
 
-`npm run build` and `npm run lint` are still fine when you need to check the project. If a server is already running, leave it alone.
+`npm run build` and `npm run lint` are still fine when you need to check the project. If a server is already running, leave it alone and do not open it.

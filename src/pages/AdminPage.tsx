@@ -7,13 +7,17 @@ import {
   createTrivia,
   deleteCard,
   deleteTrivia,
+  fetchAdminRequests,
   fetchTriviaQuestions,
   messageFromError,
-  replaceCardImage,
+  requestAdmin,
+  reviewAdminRequest,
+  updateCard,
   updateTrivia,
+  type AdminRequest,
 } from '../lib/api.ts'
 import { TRIVIA_COOLDOWN_SECONDS, TRIVIA_DUST_MAX, TRIVIA_DUST_MIN } from '../lib/game.ts'
-import type { TriviaAdminQuestion } from '../types.ts'
+import type { Card, TriviaAdminQuestion } from '../types.ts'
 
 function TriviaEditor() {
   const [prompt, setPrompt] = useState('')
@@ -291,7 +295,17 @@ export function AdminPage() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [tab, setTab] = useState<'cards' | 'trivia'>('cards')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editGroupId, setEditGroupId] = useState('')
+  const [editNewGroup, setEditNewGroup] = useState('')
+  const [editName, setEditName] = useState('')
+  const [editRarity, setEditRarity] = useState(1)
+  const [editAccent, setEditAccent] = useState('#f0a7c0')
+  const [editFile, setEditFile] = useState<File | null>(null)
+  const [tab, setTab] = useState<'cards' | 'trivia' | 'requests'>(admin.isAdmin ? 'cards' : 'requests')
+  const [requests, setRequests] = useState<AdminRequest[]>([])
+  const [requestsError, setRequestsError] = useState<string | null>(null)
+  const [loadingRequests, setLoadingRequests] = useState(false)
   const [starFilter, setStarFilter] = useState<number | null>(null)
   const [groupFilter, setGroupFilter] = useState<string | null>(null)
   const groupFilterId = groups.some(([id]) => id === groupFilter) ? groupFilter : null
@@ -302,13 +316,66 @@ export function AdminPage() {
     return true
   })
 
+  useEffect(() => {
+    if (tab !== 'requests' || !admin.isAdmin || !admin.requestsReady) return
+    let cancelled = false
+    void fetchAdminRequests()
+      .then((next) => {
+        if (!cancelled) {
+          setRequests(next)
+          setRequestsError(null)
+        }
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setRequestsError(messageFromError(caught))
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRequests(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [tab, admin.isAdmin, admin.requestsReady, admin.pendingCount])
+
   async function onBecomeAdmin() {
     setPending(true)
     setError(null)
     try {
       await becomeAdmin()
       await refresh()
+      setTab('cards')
       setNotice('You are the catalog admin.')
+    } catch (caught) {
+      setError(messageFromError(caught))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function onRequestAdmin() {
+    setPending(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await requestAdmin()
+      await refresh()
+      setNotice('Request sent. The admin can approve it from Requests.')
+    } catch (caught) {
+      setError(messageFromError(caught))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function onReview(requestId: string, approve: boolean) {
+    setPending(true)
+    setLoadingRequests(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await reviewAdminRequest(requestId, approve)
+      await refresh()
+      setNotice(approve ? 'They can add cards now.' : 'Request declined.')
     } catch (caught) {
       setError(messageFromError(caught))
     } finally {
@@ -344,15 +411,40 @@ export function AdminPage() {
     }
   }
 
-  async function onReplace(cardIdValue: string, nextFile: File | undefined) {
-    if (!nextFile) return
+  function startEdit(card: Card) {
+    setEditingId(card.id)
+    setEditGroupId(card.group_id)
+    setEditNewGroup('')
+    setEditName(card.name)
+    setEditRarity(card.rarity)
+    setEditAccent(card.accent)
+    setEditFile(null)
+    setError(null)
+    setNotice(null)
+  }
+
+  async function onSaveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!editingId) return
+    const chosen = groups.find((group) => group[0] === editGroupId)
+    const groupName = chosen?.[1] ?? editNewGroup.trim()
+    const nextGroupId = chosen?.[0] ?? slug(editNewGroup)
     setPending(true)
     setError(null)
     setNotice(null)
     try {
-      await replaceCardImage(cardIdValue, nextFile)
+      await updateCard({
+        id: editingId,
+        groupId: nextGroupId,
+        groupName,
+        name: editName,
+        rarity: editRarity,
+        accent: editAccent,
+        file: editFile,
+      })
       await refresh()
-      setNotice('Image updated.')
+      setEditingId(null)
+      setNotice('Card updated. Players who already own it still have it.')
     } catch (caught) {
       setError(messageFromError(caught))
     } finally {
@@ -361,13 +453,17 @@ export function AdminPage() {
   }
 
   async function onDelete(cardIdValue: string) {
+    const card = cards.find((item) => item.id === cardIdValue)
+    const label = card?.name ?? 'this card'
+    if (!window.confirm(`Remove ${label}? It will disappear from every album.`)) return
     setPending(true)
     setError(null)
     setNotice(null)
     try {
       await deleteCard(cardIdValue)
+      if (editingId === cardIdValue) setEditingId(null)
       await refresh()
-      setNotice('Card removed.')
+      setNotice('Card removed from the catalog and every album.')
     } catch (caught) {
       setError(messageFromError(caught))
     } finally {
@@ -380,11 +476,15 @@ export function AdminPage() {
       <p className="eyebrow">Catalog</p>
       <div className="page-head">
         <div>
-          <h1>{admin.isAdmin && tab === 'trivia' ? 'Trivia' : 'Add cards'}</h1>
+          <h1>{tab === 'trivia' ? 'Trivia' : tab === 'requests' ? 'Requests' : 'Cards'}</h1>
           <p className="lede">
-            {admin.isAdmin && tab === 'trivia'
+            {tab === 'trivia'
               ? 'Write a question, add the choices, and mark the right one.'
-              : 'Upload a picture, pick the group and the star level, and the card joins the album.'}
+              : tab === 'cards'
+                ? 'Upload a picture, pick the group and the star level, and the card joins the album. Editing keeps the card in albums that already have it. Removing it takes it out of every album.'
+                : admin.hasAdmin
+                  ? 'Players ask here. A current admin has to approve before anyone else can add cards.'
+                  : 'Nobody is admin yet. The first person can take that role. After that, other players have to ask.'}
           </p>
         </div>
         <Link className="button secondary" to="/">
@@ -398,29 +498,103 @@ export function AdminPage() {
         <p className="banner">Run supabase/migrations/002_admin_images.sql in the Supabase SQL editor, then refresh.</p>
       ) : null}
 
-      {admin.ready && !admin.hasAdmin ? (
+      {admin.ready ? (
+        <div className="tabs" role="tablist" aria-label="Catalog">
+          <button type="button" role="tab" aria-selected={tab === 'cards'} onClick={() => setTab('cards')}>
+            Cards
+          </button>
+          {admin.isAdmin ? (
+            <button type="button" role="tab" aria-selected={tab === 'trivia'} onClick={() => setTab('trivia')}>
+              Trivia
+            </button>
+          ) : null}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'requests'}
+            onClick={() => {
+              if (admin.isAdmin) setLoadingRequests(true)
+              setTab('requests')
+            }}
+          >
+            Requests
+            {admin.isAdmin && admin.pendingCount > 0 ? <span className="tab-count">{admin.pendingCount}</span> : null}
+          </button>
+        </div>
+      ) : null}
+
+      {tab === 'requests' && admin.ready && admin.hasAdmin && !admin.requestsReady ? (
+        <p className="banner">Run supabase/migrations/003_admin_requests.sql in the Supabase SQL editor, then refresh.</p>
+      ) : null}
+
+      {tab === 'requests' && admin.ready && !admin.hasAdmin ? (
         <button className="button" type="button" disabled={pending} onClick={() => void onBecomeAdmin()}>
           Make me the admin
         </button>
       ) : null}
 
-      {admin.ready && admin.hasAdmin && !admin.isAdmin ? (
-        <p className="lede">Only the album admin can add cards and trivia.</p>
+      {tab === 'requests' && admin.requestsReady && admin.hasAdmin && !admin.isAdmin && admin.requestStatus === 'pending' ? (
+        <p className="lede">Your request is waiting. The admin will see it on this tab.</p>
       ) : null}
 
-      {admin.isAdmin ? (
+      {tab === 'requests' && admin.requestsReady && admin.hasAdmin && !admin.isAdmin && admin.requestStatus === 'denied' ? (
         <>
-          <div className="tabs" role="tablist" aria-label="Catalog">
-            <button type="button" role="tab" aria-selected={tab === 'cards'} onClick={() => setTab('cards')}>
-              Cards
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'trivia'} onClick={() => setTab('trivia')}>
-              Trivia
-            </button>
-          </div>
-          {tab === 'trivia' ? <TriviaEditor /> : null}
-          {tab === 'cards' ? (
-          <>
+          <p className="lede">The admin declined this request. You can ask again.</p>
+          <button className="button" type="button" disabled={pending} onClick={() => void onRequestAdmin()}>
+            Request again
+          </button>
+        </>
+      ) : null}
+
+      {tab === 'requests' && admin.requestsReady && admin.hasAdmin && !admin.isAdmin && admin.requestStatus === null ? (
+        <button className="button" type="button" disabled={pending} onClick={() => void onRequestAdmin()}>
+          Request admin access
+        </button>
+      ) : null}
+
+      {tab === 'requests' && admin.isAdmin && admin.requestsReady ? (
+        <>
+          {requestsError ? <p className="banner">{requestsError}</p> : null}
+          {loadingRequests ? <p className="lede">Loading requests…</p> : null}
+          {!loadingRequests && !requestsError && requests.length === 0 ? <p className="lede">No requests waiting.</p> : null}
+          <ul className="catalog-list">
+            {requests.map((request) => (
+              <li key={request.id}>
+                <div>
+                  <strong>{request.displayName}</strong>
+                  <p>{request.createdAt ? new Date(request.createdAt).toLocaleString() : 'Waiting'}</p>
+                </div>
+                <div className="row-actions">
+                  <button className="button" type="button" disabled={pending} onClick={() => void onReview(request.id, true)}>
+                    Approve
+                  </button>
+                  <button
+                    className="button secondary"
+                    type="button"
+                    disabled={pending}
+                    onClick={() => void onReview(request.id, false)}
+                  >
+                    Decline
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
+      {tab === 'cards' && admin.ready && !admin.isAdmin ? (
+        <p className="lede">
+          {admin.hasAdmin
+            ? 'Only an admin can add cards. Ask from the Requests tab.'
+            : 'Nobody is admin yet. Claim that role from the Requests tab.'}
+        </p>
+      ) : null}
+
+      {tab === 'trivia' && admin.isAdmin ? <TriviaEditor /> : null}
+
+      {tab === 'cards' && admin.isAdmin ? (
+        <>
           <form className="join-form catalog-form" onSubmit={(event) => void onCreate(event)}>
             <label htmlFor="card-group">Group</label>
             <select id="card-group" value={groupId} onChange={(event) => setGroupId(event.target.value)}>
@@ -447,6 +621,9 @@ export function AdminPage() {
                 </option>
               ))}
             </select>
+            {rarity === 5 ? (
+              <p className="field-note">A group can have several 5★ cards. A player who finishes 1★–4★ chooses one of them.</p>
+            ) : null}
             <label htmlFor="card-accent">Accent</label>
             <input id="card-accent" type="color" value={accent} onChange={(event) => setAccent(event.target.value)} />
             <label htmlFor="card-image">Image</label>
@@ -512,29 +689,99 @@ export function AdminPage() {
           <ul className="catalog-list">
             {visibleCards.map((card) => (
               <li key={card.id}>
-                <div>
-                  <strong>{card.name}</strong>
-                  <p>
-                    {card.group_name} · {card.rarity}★{card.image_url ? '' : ' · no image'}
-                  </p>
-                </div>
-                <label className="button secondary">
-                  Replace image
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
-                    onChange={(event) => void onReplace(card.id, event.target.files?.[0])}
-                  />
-                </label>
-                <button className="button secondary" type="button" disabled={pending} onClick={() => void onDelete(card.id)}>
-                  Remove
-                </button>
+                {editingId === card.id ? (
+                  <form className="catalog-edit" onSubmit={(event) => void onSaveEdit(event)}>
+                    <label htmlFor={`edit-group-${card.id}`}>Group</label>
+                    <select
+                      id={`edit-group-${card.id}`}
+                      value={editGroupId}
+                      onChange={(event) => setEditGroupId(event.target.value)}
+                    >
+                      {groups.map(([id, name]) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                      <option value="">New group</option>
+                    </select>
+                    {editGroupId === '' ? (
+                      <>
+                        <label htmlFor={`edit-new-group-${card.id}`}>New group name</label>
+                        <input
+                          id={`edit-new-group-${card.id}`}
+                          value={editNewGroup}
+                          onChange={(event) => setEditNewGroup(event.target.value)}
+                          required
+                        />
+                      </>
+                    ) : null}
+                    <label htmlFor={`edit-name-${card.id}`}>Card name</label>
+                    <input
+                      id={`edit-name-${card.id}`}
+                      value={editName}
+                      onChange={(event) => setEditName(event.target.value)}
+                      required
+                    />
+                    <label htmlFor={`edit-rarity-${card.id}`}>Stars</label>
+                    <select
+                      id={`edit-rarity-${card.id}`}
+                      value={editRarity}
+                      onChange={(event) => setEditRarity(Number(event.target.value))}
+                    >
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <option key={star} value={star}>
+                          {star} star
+                        </option>
+                      ))}
+                    </select>
+                    {editRarity === 5 ? (
+                      <p className="field-note">Several 5★ cards can share a group. Players who finish 1★–4★ choose one.</p>
+                    ) : null}
+                    <label htmlFor={`edit-accent-${card.id}`}>Accent</label>
+                    <input
+                      id={`edit-accent-${card.id}`}
+                      type="color"
+                      value={editAccent}
+                      onChange={(event) => setEditAccent(event.target.value)}
+                    />
+                    <label htmlFor={`edit-image-${card.id}`}>New image</label>
+                    <input
+                      id={`edit-image-${card.id}`}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={(event) => setEditFile(event.target.files?.[0] ?? null)}
+                    />
+                    <div className="catalog-actions">
+                      <button className="button" type="submit" disabled={pending || editName.trim().length === 0}>
+                        {pending ? 'Saving…' : 'Save'}
+                      </button>
+                      <button className="button secondary" type="button" disabled={pending} onClick={() => setEditingId(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div>
+                      <strong>{card.name}</strong>
+                      <p>
+                        {card.group_name} · {card.rarity}★{card.image_url ? '' : ' · no image'}
+                      </p>
+                    </div>
+                    <div className="catalog-actions">
+                      <button className="button secondary" type="button" disabled={pending} onClick={() => startEdit(card)}>
+                        Edit
+                      </button>
+                      <button className="button secondary" type="button" disabled={pending} onClick={() => void onDelete(card.id)}>
+                        Remove
+                      </button>
+                    </div>
+                  </>
+                )}
               </li>
             ))}
           </ul>
           )}
-          </>
-          ) : null}
         </>
       ) : null}
     </div>

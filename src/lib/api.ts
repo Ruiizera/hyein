@@ -22,10 +22,30 @@ import type {
   WorkState,
 } from '../types.ts'
 
+export type AdminRequestStatus = 'pending' | 'denied'
+
 export type AdminStatus = {
   isAdmin: boolean
   hasAdmin: boolean
   ready: boolean
+  requestsReady: boolean
+  requestStatus: AdminRequestStatus | null
+  pendingCount: number
+}
+
+export type AdminRequest = {
+  id: string
+  displayName: string
+  createdAt: string
+}
+
+const emptyAdmin: AdminStatus = {
+  isAdmin: false,
+  hasAdmin: false,
+  ready: false,
+  requestsReady: false,
+  requestStatus: null,
+  pendingCount: 0,
 }
 import { getSupabase } from './supabase.ts'
 
@@ -144,6 +164,20 @@ export async function signInAlbum(email: string, password: string): Promise<void
   if (!player) throw new Error('This account has no album yet. Create one with a name.')
 }
 
+export async function requestPasswordReset(email: string): Promise<void> {
+  const { error } = await getSupabase().auth.resetPasswordForEmail(requireEmail(email), {
+    redirectTo: `${window.location.origin}/reset-password`,
+  })
+  if (error) throw new Error(error.message)
+}
+
+export async function updatePassword(password: string): Promise<void> {
+  const { error } = await getSupabase().auth.updateUser({
+    password: requirePassword(password),
+  })
+  if (error) throw new Error(error.message)
+}
+
 const CARD_COLUMNS = 'id, group_id, group_name, name, rarity, accent, image_url'
 
 function asCard(row: Partial<Card> & Pick<Card, 'id' | 'group_id' | 'group_name' | 'name' | 'rarity' | 'accent'>): Card {
@@ -158,19 +192,63 @@ function asCard(row: Partial<Card> & Pick<Card, 'id' | 'group_id' | 'group_name'
   }
 }
 
+function asRequestStatus(value: unknown): AdminRequestStatus | null {
+  if (value === 'pending' || value === 'denied') return value
+  return null
+}
+
 export async function fetchAdminStatus(): Promise<AdminStatus> {
   const { data, error } = await getSupabase().rpc('admin_status')
-  if (error) return { isAdmin: false, hasAdmin: false, ready: false }
-  const row = data as { is_admin?: boolean; has_admin?: boolean } | null
+  if (error || !data || typeof data !== 'object') return emptyAdmin
+  const row = data as {
+    is_admin?: boolean
+    has_admin?: boolean
+    request_status?: unknown
+    pending_count?: unknown
+  }
   return {
-    isAdmin: row?.is_admin === true,
-    hasAdmin: row?.has_admin === true,
+    isAdmin: row.is_admin === true,
+    hasAdmin: row.has_admin === true,
     ready: true,
+    requestsReady: 'pending_count' in row,
+    requestStatus: asRequestStatus(row.request_status),
+    pendingCount: typeof row.pending_count === 'number' ? row.pending_count : 0,
   }
 }
 
 export async function becomeAdmin(): Promise<void> {
   const { error } = await getSupabase().rpc('become_admin')
+  if (error) throw new Error(error.message)
+}
+
+export async function requestAdmin(): Promise<void> {
+  const { error } = await getSupabase().rpc('request_admin')
+  if (error) throw new Error(error.message)
+}
+
+export async function fetchAdminRequests(): Promise<AdminRequest[]> {
+  const { data, error } = await getSupabase().rpc('list_admin_requests')
+  if (error) throw new Error(error.message)
+  if (!Array.isArray(data)) return []
+  return data.flatMap((row) => {
+    if (!row || typeof row !== 'object') return []
+    const item = row as Record<string, unknown>
+    if (typeof item.id !== 'string' || typeof item.display_name !== 'string') return []
+    return [
+      {
+        id: item.id,
+        displayName: item.display_name,
+        createdAt: typeof item.created_at === 'string' ? item.created_at : '',
+      },
+    ]
+  })
+}
+
+export async function reviewAdminRequest(requestId: string, approve: boolean): Promise<void> {
+  const { error } = await getSupabase().rpc('review_admin_request', {
+    request_id: requestId,
+    approve,
+  })
   if (error) throw new Error(error.message)
 }
 
@@ -221,21 +299,51 @@ export async function createCard(input: {
     image_url: imageUrl,
   })
   if (error) {
-    if (error.code === '23505') throw new Error('That card already exists, or this group already has a legendary.')
+    if (error.code === '23505') throw new Error(duplicateCardMessage(error))
     throw new Error(error.message)
   }
 }
 
-export async function replaceCardImage(cardIdValue: string, file: File): Promise<void> {
-  const imageUrl = await uploadCardImage(cardIdValue, file)
-  const { error } = await getSupabase().from('cards').update({ image_url: imageUrl }).eq('id', cardIdValue)
-  if (error) throw new Error(error.message)
+export async function updateCard(input: {
+  id: string
+  groupId: string
+  groupName: string
+  name: string
+  rarity: number
+  accent: string
+  file: File | null
+}): Promise<void> {
+  const name = input.name.trim()
+  const groupName = input.groupName.trim()
+  if (name.length < 1) throw new Error('Enter a card name')
+  if (groupName.length < 1) throw new Error('Enter a group name')
+  if (input.rarity < 1 || input.rarity > 5) throw new Error('Stars must be between 1 and 5')
+
+  const imageUrl = input.file ? await uploadCardImage(input.id, input.file) : null
+  const { error } = await getSupabase()
+    .from('cards')
+    .update({
+      group_id: input.groupId.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      group_name: groupName,
+      name,
+      rarity: input.rarity,
+      accent: input.accent,
+      ...(imageUrl ? { image_url: imageUrl } : {}),
+    })
+    .eq('id', input.id)
+
+  if (error) {
+    if (error.code === '23505') throw new Error(duplicateCardMessage(error))
+    throw new Error(error.message)
+  }
 }
 
 export async function deleteCard(cardIdValue: string): Promise<void> {
-  const { error } = await getSupabase().from('cards').delete().eq('id', cardIdValue)
+  const { error } = await getSupabase().rpc('delete_card', { card_id: cardIdValue })
   if (error) {
-    if (error.code === '23503') throw new Error('Someone already owns this card, so it cannot be removed.')
+    if (/could not find the function|schema cache|PGRST202/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/004_card_edit_delete.sql in the Supabase SQL editor, then try again.')
+    }
     throw new Error(error.message)
   }
 }
@@ -309,9 +417,22 @@ export async function craftCard(cardId: string): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
-export async function claimLegendary(groupId: string): Promise<void> {
-  const { error } = await getSupabase().rpc('claim_legendary', { group_id: groupId })
-  if (error) throw new Error(error.message)
+function duplicateCardMessage(error: { message?: string; details?: string }): string {
+  const detail = `${error.message ?? ''} ${error.details ?? ''}`
+  if (/cards_one_legendary_per_group/i.test(detail)) {
+    return 'Run supabase/migrations/005_multiple_legendaries.sql in the Supabase SQL editor, then add the legendary again.'
+  }
+  return 'That card already exists.'
+}
+
+export async function claimLegendary(cardId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('claim_legendary', { card_id: cardId })
+  if (error) {
+    if (/could not find the function|schema cache|PGRST202/i.test(error.message)) {
+      throw new Error('Run supabase/migrations/005_multiple_legendaries.sql in the Supabase SQL editor, then try again.')
+    }
+    throw new Error(error.message)
+  }
 }
 
 export async function signOut(): Promise<void> {

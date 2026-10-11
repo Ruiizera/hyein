@@ -54,7 +54,7 @@ export function HomePage() {
                   <h2>{group.name}</h2>
                   <p>
                     {group.ownedCount}/{group.total} collected
-                    {group.legendaryOwned ? ' · legendary claimed' : ''}
+                    {group.legendaryOwned ? ' · legendary claimed' : group.claimReady ? ' · choose a legendary' : ''}
                   </p>
                   <div
                     className="meter"

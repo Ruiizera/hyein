@@ -7,6 +7,7 @@ import { HomePage } from './pages/HomePage.tsx'
 import { JoinPage } from './pages/JoinPage.tsx'
 import { PackPage } from './pages/PackPage.tsx'
 import { QuestsPage } from './pages/QuestsPage.tsx'
+import { ResetPasswordPage } from './pages/ResetPasswordPage.tsx'
 import { SetupPage } from './pages/SetupPage.tsx'
 import { ShopPage } from './pages/ShopPage.tsx'
 import { TriviaPage } from './pages/TriviaPage.tsx'
@@ -19,6 +20,7 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/join" element={<JoinPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route element={<RequirePlayer />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/pack" element={<PackPage />} />
